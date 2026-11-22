@@ -1,0 +1,160 @@
+"""Offline analysis of eval outputs: decoding-time rules (TCD), per-dimension breakdown, answer-level
+order sensitivity, paired bootstrap between two runs."""
+import json, math, os, random
+from collections import defaultdict
+import numpy as np
+from .benchmarks import metrics
+
+HEAD = ["tempcompass/mc", "tempcompass/yn", "tempcompass/cm", "vinoground/text", "vinoground/video",
+        "vinoground/group", "tomato/all"]
+TEMPORAL_DIMS = {"direction", "order", "speed", "attribute_change"}
+
+
+def load_run(d, frames=8, benches=("tempcompass", "vinoground", "tomato")):
+    recs = []
+    for b in benches:
+        p = os.path.join(d, f"{b}_f{frames}.jsonl")
+        if os.path.exists(p):
+            recs += [json.loads(l) for l in open(p, encoding="utf-8")]
+    return recs
+
+
+def merge_runs(*dirs, frames=8):
+    """Merge per-item score fields (s_*, first_*) of several eval dirs of the SAME model by qid."""
+    base = load_run(dirs[0], frames)
+    idx = {r["qid"]: r for r in base}
+    for d in dirs[1:]:
+        for r in load_run(d, frames):
+            if r["qid"] in idx:
+                for k, v in r.items():
+                    if k.startswith("s_") or k.startswith("first_"):
+                        idx[r["qid"]].setdefault(k, v)
+    return base
+
+
+def lsm(s):
+    s = np.asarray(s, dtype=np.float64)
+    return s - np.logaddexp.reduce(s)
+
+
+def predict(recs, rule="orig", alpha=1.0, pert="rev"):
+    """rule: orig | tcd (lp_o + alpha*(lp_o - lp_p)) ; writes r['p']"""
+    for r in recs:
+        o = lsm(r["s_orig"])
+        parts = rule.split("+")
+        base = o
+        if "deb" in parts and "s_optrev" in r:   # option-order debiasing: average over original & reversed option order
+            base = 0.5 * (o + lsm(r["s_optrev"]))
+        s = base
+        if "tcd" in parts:
+            s = base + alpha * (o - lsm(r[f"s_{pert}"]))
+        if not set(parts) <= {"orig", "tcd", "deb"}:
+            raise ValueError(rule)
+        r["p"] = int(np.argmax(s))
+    return recs
+
+
+def headline(recs, key="p"):
+    m = metrics(recs, key)
+    out = {k: m.get(k, float("nan")) for k in HEAD}
+    out["macro"] = float(np.mean([out[k] for k in HEAD]))
+    return out
+
+
+def by_dim(recs, key="p"):
+    """TempCompass accuracy per dimension (all subtasks pooled) + temporal vs static."""
+    acc = defaultdict(list)
+    for r in recs:
+        if r["bench"] != "tempcompass":
+            continue
+        c = r[key] == r["gold"]
+        acc[r["dim"]].append(c)
+        acc["TEMPORAL" if r["dim"] in TEMPORAL_DIMS else "STATIC"].append(c)
+    return {k: 100 * float(np.mean(v)) for k, v in sorted(acc.items())}
+
+
+def order_sensitivity(recs, pert="rev"):
+    """Answer-level sensitivity to video order: mean JS divergence between option distributions under
+    original and perturbed video, and prediction flip rate. Split by temporal/static dims."""
+    out = defaultdict(list)
+    for r in recs:
+        if f"s_{pert}" not in r:
+            continue
+        p, q = np.exp(lsm(r["s_orig"])), np.exp(lsm(r[f"s_{pert}"]))
+        mm = 0.5 * (p + q)
+        js = 0.5 * np.sum(p * (np.log(p + 1e-12) - np.log(mm))) + 0.5 * np.sum(q * (np.log(q + 1e-12) - np.log(mm)))
+        flip = int(np.argmax(p) != np.argmax(q))
+        g = r["bench"] + ("/" + ("T" if r["dim"] in TEMPORAL_DIMS else "S") if r["bench"] == "tempcompass" else "")
+        out[g + "/js"].append(js); out[g + "/flip"].append(flip)
+    return {k: float(np.mean(v)) for k, v in sorted(out.items())}
+
+
+def format_validity(recs, pert="orig"):
+    """Share of items whose unconstrained argmax first token is the first token of some option."""
+    out = defaultdict(list)
+    for r in recs:
+        out[r["bench"] + "/" + r["sub"]].append(int(r[f"first_{pert}"] in r["opt_first_ids"]))
+    return {k: 100 * float(np.mean(v)) for k, v in out.items()}
+
+
+def _units(recs):
+    """Resampling units: each non-Vinoground item is a unit; each Vinoground pair (4 items) is a unit."""
+    units = defaultdict(list)
+    for r in recs:
+        key = ("vino", r["pair"]) if r["bench"] == "vinoground" else ("q", r["qid"])
+        units[key].append(r)
+    return units
+
+
+def paired_bootstrap(recsA, recsB, keyA="p", keyB="p", n=2000, seed=0):
+    """Paired bootstrap CI of (B - A) per headline metric and macro. Units: items, except Vinoground
+    where a unit is a pair (its 4 questions), matching the pair-level metrics."""
+    A = {r["qid"]: r for r in recsA}
+    B = {r["qid"]: r for r in recsB}
+    common = [A[q] for q in A if q in B]
+    units = _units(common)
+    M = {m: i for i, m in enumerate(HEAD)}
+    U = len(units)
+    Ca, Cb, Wt = np.zeros((U, len(HEAD))), np.zeros((U, len(HEAD))), np.zeros((U, len(HEAD)))
+    for u, (k, rs) in enumerate(units.items()):
+        if k[0] == "vino":
+            p = k[1]
+            for C, R, kk in ((Ca, A, keyA), (Cb, B, keyB)):
+                o = {r["qid"]: R[r["qid"]][kk] == r["gold"] for r in rs}
+                t = bool(o.get(f"t{p}_pos") and o.get(f"t{p}_neg"))
+                v = bool(o.get(f"v{p}_pos") and o.get(f"v{p}_neg"))
+                C[u, M["vinoground/text"]] = t; C[u, M["vinoground/video"]] = v; C[u, M["vinoground/group"]] = t and v
+            for mm in ("vinoground/text", "vinoground/video", "vinoground/group"):
+                Wt[u, M[mm]] = 1
+        else:
+            r = rs[0]; j = M[f"{r['bench']}/{r['sub']}"]
+            Ca[u, j] = A[r["qid"]][keyA] == r["gold"]; Cb[u, j] = B[r["qid"]][keyB] == r["gold"]; Wt[u, j] = 1
+    D = Cb - Ca
+    point = 100 * D.sum(0) / Wt.sum(0)
+    rng = np.random.default_rng(seed)
+    out = []
+    for b0 in range(0, n, 250):
+        cnt = rng.multinomial(U, np.full(U, 1.0 / U), size=min(250, n - b0)).astype(np.float64)
+        out.append(100 * (cnt @ D) / (cnt @ Wt))
+    boot = np.concatenate(out, 0)
+    res = {m: (float(point[M[m]]), float(np.percentile(boot[:, M[m]], 2.5)), float(np.percentile(boot[:, M[m]], 97.5))) for m in HEAD}
+    mac = boot.mean(1)
+    res["macro"] = (float(point.mean()), float(np.percentile(mac, 2.5)), float(np.percentile(mac, 97.5)))
+    return res
+
+
+def mcnemar(recsA, recsB, keyA="p", keyB="p", bench_sub=None):
+    from math import comb
+    A = {r["qid"]: r for r in recsA}
+    b = c = 0
+    for r in recsB:
+        if r["qid"] not in A or (bench_sub and f"{r['bench']}/{r['sub']}" != bench_sub):
+            continue
+        ca, cb = A[r["qid"]][keyA] == r["gold"], r[keyB] == r["gold"]
+        b += ca and not cb; c += cb and not ca
+    n = b + c
+    if n == 0:
+        return 1.0, b, c
+    k = min(b, c)
+    p = min(1.0, 2 * sum(comb(n, i) for i in range(k + 1)) / 2 ** n)
+    return p, b, c

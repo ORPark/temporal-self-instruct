@@ -1,0 +1,25 @@
+# 데이터와 산출물은 git 에 올리지 않습니다 (용량, 라이선스).
+data/
+outputs/
+logs/
+jobs/
+*.npz
+*.npy
+*.pt
+*.pkl
+*.safetensors
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# 에디터·OS
+.vscode/
+.idea/
+Thumbs.db
+
+# 비밀
+.env
+*.key

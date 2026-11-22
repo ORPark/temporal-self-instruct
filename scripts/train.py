@@ -1,0 +1,306 @@
+"""LoRA fine-tuning of Qwen3.5-2B on NExT-QA with LM loss + optional video-token contrast (VT-Contrast
+and variants). Every method shares data order, steps, seed and LoRA config; only the loss differs.
+
+VT-Contrast (Shi et al. 2026), reimplemented from the paper:
+  r(U) = mean over selected layers of mean-pooled last-slot video tokens
+  anchor = ordered video; positive = one non-last slot dropped; negatives = slot permutations with
+  normalised Kendall distance in (dmin, dmax]; InfoNCE with cosine / tau; L = L_LM + lam * L_con.
+Duplicate negatives (sampling with replacement) are computed once and weighted by log(count), which is
+exactly equivalent to repeating them in the InfoNCE denominator.
+"""
+import argparse, itertools, json, math, os, random, sys, time, glob
+import torch
+import torch.nn.functional as F
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
+from vtc.core import VTModel, load_feats, Capture, last_slot_positions
+
+TEMPORAL_KW = ("before", "after", "first", "then", "end of", "beginning", "start", "begin", "finally", "last",
+               "while", "when", "during", "next", "later", "earlier", "previous", "afterwards", "until", "once")
+
+
+def kendall_norm(p):
+    K = len(p)
+    inv = sum(1 for i in range(K) for j in range(i + 1, K) if p[i] > p[j])
+    return 2 * inv / (K * (K - 1))
+
+
+def neg_pool(T, mode):
+    ident = tuple(range(T))
+    perms = [p for p in itertools.permutations(range(T)) if p != ident]
+    if mode == "hard":
+        return [p for p in perms if 0 < kendall_norm(p) <= 0.5]
+    if mode == "full":
+        return perms
+    if mode == "simple":
+        return [p for p in perms if kendall_norm(p) > 0.5]
+    if mode == "history":      # last slot fixed: only the order of the history differs
+        return [p for p in perms if p[-1] == T - 1]
+    if mode == "content":      # control: last slot changed
+        return [p for p in perms if p[-1] != T - 1 and 0 < kendall_norm(p) <= 0.5]
+    raise ValueError(mode)
+
+
+def frame_seq(variant):
+    """variant: list of (slot, flip). Returns the frame order it shows (2 frames per slot)."""
+    out = []
+    for sl, fl in variant:
+        out += [2 * sl + 1, 2 * sl] if fl else [2 * sl, 2 * sl + 1]
+    return out
+
+
+def frame_pool(T, mode):
+    """Frame-level counterfactuals that respect the 2-frame slot structure: a slot permutation combined
+    with per-slot intra-pair flips (flip = take the slot from the frame-reversed encoding). Kendall
+    distance is measured over the 2T frames, as in the paper's description (K = 8 frames)."""
+    ident = [(i, 0) for i in range(T)]
+    pool = []
+    for perm in itertools.permutations(range(T)):
+        for flips in itertools.product((0, 1), repeat=T):
+            v = [(perm[i], flips[i]) for i in range(T)]
+            if v == ident:
+                continue
+            k = kendall_norm(frame_seq(v))
+            if mode == "frame_hard" and not (0 < k <= 0.5):
+                continue
+            if mode == "frame_intra" and list(perm) != list(range(T)):   # only intra-slot flips
+                continue
+            pool.append(tuple(v))
+    return pool
+
+
+def assemble(enc, enc_r, variant):
+    """Features for a frame-level variant; clock (timestamps) stays increasing."""
+    T = enc["grid"][0]
+    parts = [enc_r["feats"][T - 1 - sl] if fl else enc["feats"][sl] for sl, fl in variant]
+    feats = torch.stack(parts, 0).reshape(-1, enc["feats"].shape[-1])
+    return feats, enc["ts"][:len(variant)] if len(variant) == T else None, (len(variant), enc["grid"][1], enc["grid"][2])
+
+
+def load_nextqa(seed):
+    base = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "data", "raw", "llava_video", "0_30_s_nextqa")
+    have = {os.path.splitext(os.path.basename(p))[0] for p in
+            glob.glob(os.path.join(base, "..", "..", "..", "feats", "Qwen3.5-2B", "nextqa_f8", "*.pt"))}
+    rows = []
+    for f in ["0_30_s_nextqa_mc_qa_processed.json", "0_30_s_nextqa_oe_qa_processed.json"]:
+        for d in json.load(open(os.path.join(base, f), encoding="utf-8")):
+            vid = os.path.splitext(os.path.basename(d["video"]))[0]
+            if vid not in have:
+                continue
+            c = d["conversations"]
+            for k in range(0, len(c) - 1, 2):
+                q = c[k]["value"].replace("<image>\n", "").replace("<image>", "").strip()
+                rows.append((vid, q, c[k + 1]["value"].strip()))
+    random.Random(seed).shuffle(rows)
+    return rows
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--lam", type=float, default=0.0, help="VT-Contrast weight (0 = LM only)")
+    ap.add_argument("--neg_mode", default="hard")
+    ap.add_argument("--M", type=int, default=8)
+    ap.add_argument("--tau", type=float, default=0.1)
+    ap.add_argument("--layers", default="21-24", help="1-indexed decoder layers whose outputs are averaged")
+    ap.add_argument("--neg_grad", type=int, default=0, help="0: stop-grad on views (anchor-only gradient); 1: exact (GradCache)")
+    ap.add_argument("--chunk", type=int, default=3, help="views per forward chunk")
+    ap.add_argument("--ans_lam", type=float, default=0.0, help="answer-level temporal contrast weight (H2b)")
+    ap.add_argument("--ans_margin", type=float, default=1.0)
+    ap.add_argument("--ans_temporal_only", type=int, default=1)
+    ap.add_argument("--ans_pert", default="perm", help="counterfactual for answer-level contrast: perm | rev (slot reversal)")
+    ap.add_argument("--sd_lam", type=float, default=0.0, help="TCD self-distillation weight (H7)")
+    ap.add_argument("--sd_alpha", type=float, default=1.0)
+    ap.add_argument("--sd_beta", type=float, default=0.1, help="plausibility constraint: keep tokens with p >= beta*max p")
+    ap.add_argument("--sd_temporal_only", type=int, default=0)
+    ap.add_argument("--aot_lam", type=float, default=0.0, help="arrow-of-time auxiliary QA weight")
+    ap.add_argument("--aot_frac", type=float, default=0.5, help="probability of adding an AoT sample per QA sample")
+    ap.add_argument("--steps", type=int, default=150)
+    ap.add_argument("--accum", type=int, default=8)
+    ap.add_argument("--lr", type=float, default=1e-4)
+    ap.add_argument("--rank", type=int, default=16)
+    ap.add_argument("--seed", type=int, default=1234)
+    ap.add_argument("--log_every", type=int, default=5)
+    ap.add_argument("--max_answer_tokens", type=int, default=48)
+    a = ap.parse_args()
+    os.makedirs(a.out, exist_ok=True)
+    json.dump(vars(a), open(os.path.join(a.out, "args.json"), "w"), indent=1)
+    random.seed(a.seed); torch.manual_seed(a.seed)
+    rng = random.Random(a.seed + 1)  # negative / positive sampling stream
+
+    m = VTModel(vision_on_gpu=False)
+    from peft import LoraConfig, get_peft_model
+    m.model.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
+    cfg = LoraConfig(r=a.rank, lora_alpha=2 * a.rank, lora_dropout=0.05, bias="none",
+                     target_modules=r".*language_model.*\.(in_proj_qkv|in_proj_z|out_proj|q_proj|k_proj|v_proj|o_proj|gate_proj|up_proj|down_proj)$")
+    pm = get_peft_model(m.model, cfg)
+    pm.print_trainable_parameters()
+    inner = pm.base_model.model            # Qwen3_5ForConditionalGeneration with LoRA layers
+    lm = inner.model                       # Qwen3_5Model
+    m.model = inner
+    layers = lm.language_model.layers
+    lo, hi = [int(x) for x in a.layers.split("-")]
+    cap = Capture([layers[i - 1] for i in range(lo, hi + 1)])
+    W = inner.lm_head.weight
+    params = [p for p in pm.parameters() if p.requires_grad]
+    opt = torch.optim.AdamW(params, lr=a.lr, weight_decay=0.0)
+    total = a.steps
+    warm = max(1, int(0.05 * total))
+    sched = torch.optim.lr_scheduler.LambdaLR(opt, lambda s: min(1.0, (s + 1) / warm) * (0.1 + 0.9 * 0.5 * (1 + math.cos(math.pi * min(1.0, s / total)))))
+    scaler = torch.amp.GradScaler("cuda", init_scale=32.0, growth_interval=100)
+    rows = load_nextqa(a.seed)
+    need = a.steps * a.accum
+    print(f"train rows {len(rows)}; using {need} samples ({need/len(rows):.2f} epochs)", flush=True)
+    pm.train()
+    dev = m.device
+    t0, it = time.time(), 0
+    logf = open(os.path.join(a.out, "log.jsonl"), "w")
+    agg = {}
+    skipped = 0
+
+    def fwd(batch_ids, feats_list, grids, cap_pos=None):
+        L = max(len(x) for x in batch_ids)
+        inp = torch.zeros((len(batch_ids), L), dtype=torch.long, device=dev)
+        att = torch.zeros_like(inp)
+        for b, x in enumerate(batch_ids):
+            inp[b, :len(x)] = torch.tensor(x, device=dev); att[b, :len(x)] = 1
+        kw = m.mm_kwargs(feats_list, grids, inp)
+        if cap_pos is not None:
+            cap.start(torch.tensor(cap_pos, device=dev))
+        out = lm(input_ids=inp, attention_mask=att, use_cache=False, **kw)
+        return out.last_hidden_state
+
+    for step in range(a.steps):
+        for micro in range(a.accum):
+            vid, q, ans = rows[it % len(rows)]; it += 1
+            enc = load_feats("Qwen3.5-2B", "nextqa", vid, 8)
+            T, H, Wd = enc["grid"]; n = H * Wd // 4
+            b = m.build(enc, q, answer=ans)
+            ids = b["input_ids"][: b["prompt_len"] + a.max_answer_tokens]
+            pl = b["prompt_len"]
+            use_con = a.lam > 0
+            gc_job = None
+            h = fwd([ids], [b["feats"]], [list(b["grid"])],
+                    cap_pos=[last_slot_positions(ids, m.video_token_id, n)] if use_con else None)
+            anchor = cap.take()[0] if use_con else None
+            tgt = torch.tensor(ids[pl:], device=dev)
+            logits = (h[0, pl - 1:len(ids) - 1] @ W.T).float()
+            lm_loss = F.cross_entropy(logits, tgt)
+            loss = lm_loss
+            rec = {"lm": lm_loss.item()}
+            need_rev = a.neg_mode.startswith("frame") or a.aot_lam > 0
+            enc_r = load_feats("Qwen3.5-2B", "nextqa_rev", vid, 8) if need_rev else None
+            if use_con:
+                frame_mode = a.neg_mode.startswith("frame")
+                pool = frame_pool(T, a.neg_mode) if frame_mode else neg_pool(T, a.neg_mode)
+                draws = rng.sample(pool, a.M) if len(pool) >= a.M else [rng.choice(pool) for _ in range(a.M)]
+                uniq = {}
+                for p in draws:
+                    uniq[p] = uniq.get(p, 0) + 1
+                d = rng.randrange(T - 1)
+                variants = [("slots", [s for s in range(T) if s != d])] + [("frame" if frame_mode else "slots", list(p)) for p in uniq]
+                v_ids, v_feats, v_grids, v_pos = [], [], [], []
+                for kind, order in variants:
+                    if kind == "frame":
+                        feats, ts, grid = assemble(enc, enc_r, order)
+                    else:
+                        feats, ts, grid = m.video_variant(enc, order)
+                    prefix, _ = m.split_prefix(m.prompt_text(q, ts, n))
+                    vi = m.ids(prefix)
+                    v_ids.append(vi); v_feats.append(feats); v_grids.append(list(grid))
+                    v_pos.append(last_slot_positions(vi, m.video_token_id, n))
+                # Variant representations without graph (memory-bounded, chunked). neg_grad=0: gradient
+                # flows only through the anchor (stop-grad on views). neg_grad=1: exact gradients via a
+                # GradCache-style second pass (see after backward).
+                V = len(variants)
+                with torch.no_grad():
+                    reps = torch.cat([(fwd(v_ids[c:c + a.chunk], v_feats[c:c + a.chunk], v_grids[c:c + a.chunk],
+                                           cap_pos=v_pos[c:c + a.chunk]), cap.take())[1] for c in range(0, V, a.chunk)], 0)
+                reps = reps.detach().requires_grad_(bool(a.neg_grad))
+                gc_job = (v_ids, v_feats, v_grids, v_pos, reps) if a.neg_grad else None
+                an = F.normalize(anchor, dim=-1)
+                vn = F.normalize(reps, dim=-1)
+                sims = vn @ an
+                lg = sims / a.tau
+                lg = torch.cat([lg[:1], lg[1:] + torch.log(torch.tensor(list(uniq.values()), device=dev, dtype=lg.dtype))])
+                con = F.cross_entropy(lg[None], torch.zeros(1, dtype=torch.long, device=dev))
+                loss = loss + a.lam * con
+                rec.update(con=con.item(), s_pos=sims[0].item(), s_neg=sims[1:].mean().item(),
+                           s_negmax=sims[1:].max().item(), con_acc=float(sims[0] > sims[1:].max()))
+            if a.ans_lam > 0 and (not a.ans_temporal_only or any(k in q.lower() for k in TEMPORAL_KW)):
+                # answer-level contrast: gold answer must be more likely under the ordered video than
+                # under a reordered one, by a margin (mean token log-prob). Gradient flows through both.
+                p = list(range(T))[::-1] if a.ans_pert == "rev" else list(rng.choice(neg_pool(T, "full")))
+                feats, ts, grid = m.video_variant(enc, p)
+                bn = m.build(enc, q, order=p, answer=ans)
+                ids_n = bn["input_ids"][: bn["prompt_len"] + a.max_answer_tokens]
+                hn = fwd([ids_n], [feats], [list(grid)])
+                lpn = -F.cross_entropy((hn[0, bn["prompt_len"] - 1:len(ids_n) - 1] @ W.T).float(),
+                                       torch.tensor(ids_n[bn["prompt_len"]:], device=dev))
+                gap = (-lm_loss) - lpn
+                ans_loss = F.relu(a.ans_margin - gap)
+                loss = loss + a.ans_lam * ans_loss
+                rec.update(ans=ans_loss.item(), gap=gap.item())
+            if a.sd_lam > 0 and (not a.sd_temporal_only or any(k in q.lower() for k in TEMPORAL_KW)):
+                # TCD self-distillation: teacher = frozen base model (adapter disabled), target at each
+                # answer position q ~ p_V^(1+alpha) / p_Vrev^alpha restricted to plausible tokens.
+                rev_order = list(range(T))[::-1]
+                br = m.build(enc, q, order=rev_order, answer=ans)
+                ids_r = br["input_ids"][: br["prompt_len"] + a.max_answer_tokens]
+                with torch.no_grad(), pm.disable_adapter():
+                    ht = fwd([ids], [b["feats"]], [list(b["grid"])])
+                    lt = F.log_softmax((ht[0, pl - 1:len(ids) - 1] @ W.T).float(), -1)
+                    fr, tsr, gr = m.video_variant(enc, rev_order)
+                    hr = fwd([ids_r], [fr], [list(gr)])
+                    lr = F.log_softmax((hr[0, br["prompt_len"] - 1:len(ids_r) - 1] @ W.T).float(), -1)
+                    tgt_l = lt + a.sd_alpha * (lt - lr)
+                    plaus = lt >= (lt.max(-1, keepdim=True).values + math.log(a.sd_beta))
+                    tgt_l = tgt_l.masked_fill(~plaus, -1e4)
+                    qd = F.softmax(tgt_l, -1)
+                sd = (qd * (torch.log(qd + 1e-12) - F.log_softmax(logits, -1))).sum(-1).mean()
+                loss = loss + a.sd_lam * sd
+                rec.update(sd=sd.item())
+            if a.aot_lam > 0 and rng.random() < a.aot_frac:
+                # arrow-of-time auxiliary QA on the same clip: frame-level reversed vs original
+                rev = rng.random() < 0.5
+                if rev:
+                    # the frame-reversed encoding, shown with an increasing clock = video played backwards
+                    feats = enc_r["feats"].reshape(-1, enc_r["feats"].shape[-1]); ts = enc["ts"][:T]
+                else:
+                    feats, ts, grid = m.video_variant(enc)
+                aq = "Is this video playing forward or in reverse?" + chr(10) + "Answer with \"forward\" or \"reverse\"."
+                text = m.prompt_text(aq, ts, n)
+                ids_a = m.ids(text); pla = len(ids_a)
+                ids_a = ids_a + m.ids(("reverse" if rev else "forward") + "<|im_end|>" + chr(10))
+                ha = fwd([ids_a], [feats], [[T, H, Wd]])
+                aot = F.cross_entropy((ha[0, pla - 1:len(ids_a) - 1] @ W.T).float(), torch.tensor(ids_a[pla:], device=dev))
+                loss = loss + a.aot_lam * aot
+                rec.update(aot=aot.item())
+            scaler.scale(loss / a.accum).backward()
+            if use_con and gc_job is not None:
+                # GradCache second pass: re-forward the views with graph, chunk by chunk, and inject the
+                # cached gradient d(loss)/d(rep). Exactly equals backprop through all views jointly.
+                g_ids, g_feats, g_grids, g_pos, g_reps = gc_job
+                for c in range(0, len(g_ids), a.chunk):
+                    fwd(g_ids[c:c + a.chunk], g_feats[c:c + a.chunk], g_grids[c:c + a.chunk], cap_pos=g_pos[c:c + a.chunk])
+                    rc = cap.take()
+                    (rc * g_reps.grad[c:c + a.chunk]).sum().backward()
+            for k, v in rec.items():
+                agg.setdefault(k, []).append(v)
+        scaler.unscale_(opt)
+        gn = torch.nn.utils.clip_grad_norm_(params, 1.0)
+        skipped += int(not torch.isfinite(gn))
+        scaler.step(opt); scaler.update(); opt.zero_grad(set_to_none=True); sched.step()
+        if (step + 1) % a.log_every == 0 or step == 0:
+            el = time.time() - t0
+            r = {k: round(sum(v) / len(v), 4) for k, v in agg.items()}
+            r.update(step=step + 1, lr=sched.get_last_lr()[0], gnorm=round(float(gn), 3), scale=scaler.get_scale(), skipped=skipped, min=round(el / 60, 1),
+                     eta_min=round(el / (step + 1) * (a.steps - step - 1) / 60, 1), mem=round(torch.cuda.max_memory_allocated() / 1e9, 2))
+            print(json.dumps(r), flush=True); logf.write(json.dumps(r) + "\n"); logf.flush()
+            agg = {}
+    pm.save_pretrained(os.path.join(a.out, "adapter"))
+    print("SAVED", flush=True)
+
+
+if __name__ == "__main__":
+    main()
