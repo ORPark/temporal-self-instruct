@@ -65,6 +65,8 @@ def frame_pool(T, mode):
                 continue
             if mode == "frame_intra" and list(perm) != list(range(T)):   # only intra-slot flips
                 continue
+            if mode == "frame_hist" and v[-1] != (T - 1, 0):              # last slot untouched (H1 + H6)
+                continue
             pool.append(tuple(v))
     return pool
 
