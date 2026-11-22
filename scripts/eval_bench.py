@@ -38,6 +38,7 @@ def main():
     ap.add_argument("--benches", default="tempcompass,vinoground,tomato")
     ap.add_argument("--limit", type=int, default=0, help="max videos per bench (debug)")
     ap.add_argument("--max_batch", type=int, default=16)
+    ap.add_argument("--subs", default="", help="restrict to these sub-tasks, e.g. video")
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
     torch.manual_seed(0)
@@ -53,7 +54,7 @@ def main():
         done = set()
         if os.path.exists(path):
             done = {json.loads(l)["qid"] for l in open(path, encoding="utf-8")}
-        items = [it for it in LOADERS[bench]() if it["qid"] not in done]
+        items = [it for it in LOADERS[bench]() if it["qid"] not in done and (not a.subs or it["sub"] in a.subs.split(","))]
         byvid = defaultdict(list)
         for it in items:
             byvid[(it["store"], it["vid"])].append(it)
@@ -75,6 +76,8 @@ def main():
                     qs = [it["question"] for it in its]
                     if p == "frev":   # frame-level reversal: frames reversed before the vision encoder
                         enc_p = load_feats(tag, store + "_rev", vid, a.frames); order = list(range(T))
+                    elif p.startswith("feat_"):  # precomputed counterfactual store, e.g. feat_segswap
+                        enc_p = load_feats(tag, store + "_" + p[5:], vid, a.frames); order = list(range(enc_p["grid"][0]))
                     elif p == "optrev":  # same video, option contents in reverse order (labels fixed)
                         enc_p = enc; order = list(range(T))
                         qs = [permute_options(q, list(range(len(it["options"])))[::-1]) or q for q, it in zip(qs, its)]
@@ -100,6 +103,8 @@ def main():
                     print(f"{bench} {k+1}/{len(keys)} videos  {el/60:.1f} min  eta {el/(k+1)*(len(keys)-k-1)/60:.1f} min", flush=True)
         recs = [json.loads(l) for l in open(path, encoding="utf-8")]
         print(bench, json.dumps({k: round(v, 2) for k, v in metrics(recs).items()}), flush=True)
+    if a.subs:
+        return
     allr = []
     for bench in a.benches.split(","):
         allr += [json.loads(l) for l in open(os.path.join(a.out, f"{bench}_f{a.frames}.jsonl"), encoding="utf-8")]
