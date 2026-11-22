@@ -74,6 +74,31 @@ def tomato():
     return items
 
 
+def nextqa_dev(n_train=1200, seed=1234):
+    """NExT-QA MC questions on videos never touched by the first n_train training rows (all training
+    runs use the same seed/order), for choosing decoding hyper-parameters without test data."""
+    import sys as _s, os as _o
+    _s.path.insert(0, _o.path.join(ROOT, "scripts"))
+    from train import load_nextqa
+    used = {v for v, _, _ in load_nextqa(seed)[:n_train]}
+    items = []
+    d = json.load(open(f"{RAW}/llava_video/0_30_s_nextqa/0_30_s_nextqa_mc_qa_processed.json", encoding="utf-8"))
+    for k, x in enumerate(d):
+        vid = os.path.splitext(os.path.basename(x["video"]))[0]
+        if vid in used or not os.path.exists(os.path.join(ROOT, "data", "feats", "Qwen3.5-2B", "nextqa_f8", vid + ".pt")):
+            continue
+        q = x["conversations"][0]["value"].replace("<image>\n", "").strip()
+        q = q.replace("Please provide your answer by stating the letter followed by the full option.",
+                      "Answer with the option's letter from the given choices directly.")
+        ls = _letters_in(q)
+        gold = x["conversations"][1]["value"].strip()[0]
+        if gold not in ls:
+            continue
+        items.append(dict(bench="nextqa_dev", sub="mc", qid=f"nq{k}", store="nextqa", vid=vid, question=q,
+                          options=[[l] for l in ls], gold=ls.index(gold), dim="nextqa"))
+    return items
+
+
 _OPT_RE = re.compile(r"(?m)^((?:[A-J])\.|(?:\w+ [A-Z0-9]):) (.*)$")
 
 
@@ -91,7 +116,7 @@ def permute_options(question, perm):
     return "".join(out)
 
 
-LOADERS = {"tempcompass": tempcompass, "vinoground": vinoground, "tomato": tomato}
+LOADERS = {"tempcompass": tempcompass, "vinoground": vinoground, "tomato": tomato, "nextqa_dev": nextqa_dev}
 
 
 def metrics(recs, key="pred"):

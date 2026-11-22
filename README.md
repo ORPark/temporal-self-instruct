@@ -15,6 +15,7 @@
 
 - TCD(temporal contrastive decoding): `score = log p(·|V) + α·[log p(·|V) − log p(·|V_rev)]`. macro +3.25 (paired bootstrap 95% CI [+2.4, +4.1]). 보기 순서 편향 제거와 합치면 +4.57 [+3.3, +5.8].
 - 프레임 단위 역재생은 slot 단위 역재생보다 TCD 반사실로 낫지 않다(macro +2.94).
+- **주의**: TCD는 오답이 시간 반사실(순서·방향 뒤집기)로 구성된 벤치마크에서만 이득이다. 일반 영상 QA(NExT-QA dev)에서는 α=1에서 −0.9. 보기 순서 편향 제거는 dev에서도 +4.4.
 - H1a: 베이스 모델의 last-slot 표현에서 VT-Contrast hard negative의 9/14는 마지막 slot 내용만으로 이미 구분된다(1−cos 16.9배). 이력 순서만 다른 negative는 우연 수준.
 - 학습 실험(LM-only, VT-Contrast 재현, history-only, frame-level negative, AoT 보조 QA, TCD self-distillation)은 진행 중.
 
