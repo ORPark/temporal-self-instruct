@@ -307,3 +307,14 @@ TSD는 시간 논리를 바깥에서 짜 넣는다. TSI는 그것을 모델 안�
 ## 추가 예측 (2026-11-23 21:10, 결과 보기 전)
 - P11 (caption-free swap control, Visual Jigsaw식: 앞뒤 절반 교환 여부 yes/no, 같은 예산): 홀수 σ 반응이 TSI보다 3pt 이상 낮다
   (내용 묘사와 시간 위치를 묶는 언어 감독이 핵심이라는 가설). AoT가 우연 수준에 머문 것처럼 swap 손실도 잘 안 내려갈 가능성.
+
+## H15 최종 — TSI (2026-11-23 21:50) [연구 질문용]
+| | 단일 forward macro (vs LM-only) | 홀수 σ 반응 | 짝수 유지 | JS TC-T / TOMATO / Vino |
+|---|---|---|---|---|
+| LM-only | 45.77 | 27.4% | 88.3% | 0.054 / 0.013 / 0.030 |
+| TSI | 48.21 (+2.44 [+1.4,+3.5]) | 37.2% | 85.4% | 0.101 / 0.022 / 0.126 |
+지표별(vs LM-only): TC-MC +2.22*, TC-YN +4.16*, TC-CM +1.46*, Vino-T +10.40*, Vino-V −1.60, Vino-G +0.20, TOMATO +0.27.
+TempCompass 차원: order 76.0→83.1, attribute 70.2→73.8, speed 62.4→65.4, direction 55.2→56.5, action 93.6→93.7.
+- **P7 지지**: (a) 홀수 σ 반응 27.4 → 37.2, (b) TempCompass order·Vino-T 단일 forward 상승.
+- 학습 방법 중 처음으로 단일 forward의 시간 사용과 정확도가 함께 상승. TOMATO(미세 움직임)는 변화 없음 — 앞/뒤 절반 내용 순서라는 TSI의 범위 밖.
+- 추론 기법과 결합: TSI + hybrid macro 52.84 (베이스 + hybrid 50.26 대비 +2.58 [+1.34,+3.88]), TSI + RCD 50.62. 학습과 추론 기법 효과가 더해진다.
