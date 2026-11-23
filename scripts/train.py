@@ -121,6 +121,8 @@ def main():
     ap.add_argument("--tsi_frac", type=float, default=0.5)
     ap.add_argument("--tsi_path", default="outputs/tsi/half_captions.jsonl")
     ap.add_argument("--tsi_rev_prob", type=float, default=0.5, help="share of TSI samples shown with the video reversed (label flipped)")
+    ap.add_argument("--swap_lam", type=float, default=0.0, help="caption-free half-swap ordering control weight")
+    ap.add_argument("--swap_frac", type=float, default=0.5)
     ap.add_argument("--steps", type=int, default=150)
     ap.add_argument("--accum", type=int, default=8)
     ap.add_argument("--lr", type=float, default=1e-4)
@@ -302,6 +304,18 @@ def main():
                 tl = F.cross_entropy((ht[0, plt - 1:len(ids_t) - 1] @ W.T).float(), torch.tensor(ids_t[plt:], device=dev))
                 loss = loss + a.tsi_lam * tl
                 rec.update(tsi=tl.item())
+            if a.swap_lam > 0 and rng.random() < a.swap_frac:
+                # Caption-free control (jigsaw-style): are the two halves in their original order?
+                swapped = rng.random() < 0.5
+                order = (list(range(T // 2, T)) + list(range(T // 2))) if swapped else list(range(T))
+                sq = ("The two halves of this video may have been swapped." + chr(10)
+                      + "Is this video shown in its original order? Answer yes or no.")
+                bs_ = m.build(enc, sq, order=order, answer=("no" if swapped else "yes"))
+                ids_s = bs_["input_ids"]; pls = bs_["prompt_len"]
+                hs_ = fwd([ids_s], [bs_["feats"]], [list(bs_["grid"])])
+                sl = F.cross_entropy((hs_[0, pls - 1:len(ids_s) - 1] @ W.T).float(), torch.tensor(ids_s[pls:], device=dev))
+                loss = loss + a.swap_lam * sl
+                rec.update(swap=sl.item())
             if a.aot_lam > 0 and rng.random() < a.aot_frac:
                 # arrow-of-time auxiliary QA on the same clip: frame-level reversed vs original
                 rev = rng.random() < 0.5

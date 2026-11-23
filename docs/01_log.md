@@ -303,3 +303,7 @@ TSD는 시간 논리를 바깥에서 짜 넣는다. TSI는 그것을 모델 안�
 - P9 (seed 2 반복): TSI s2 vs LM-only s2도 시간 하위셋 +, 홀수 σ 반응 +5pt 이상.
 - P10 (NExT-QA dev): TSI dev 정확도가 LM-only dev의 −1pt 이내.
 - 탐색(예측 약함): TSI 후 last-slot 표현의 history 분리(hist/pos 비)는 크게 늘지 않는다 → using↑ without knowing↑ (VT-Contrast와 반대 방향의 해리).
+
+## 추가 예측 (2026-11-23 21:10, 결과 보기 전)
+- P11 (caption-free swap control, Visual Jigsaw식: 앞뒤 절반 교환 여부 yes/no, 같은 예산): 홀수 σ 반응이 TSI보다 3pt 이상 낮다
+  (내용 묘사와 시간 위치를 묶는 언어 감독이 핵심이라는 가설). AoT가 우연 수준에 머문 것처럼 swap 손실도 잘 안 내려갈 가능성.

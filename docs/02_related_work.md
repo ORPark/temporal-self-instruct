@@ -121,3 +121,27 @@ EventHallusion TCD (2409.16597), SEASON (2512.04643, 시간 균질화 negative�
 - RQ1: 베이스 단일 forward 시간-홀수 σ 반응률 26.8% — TimeBlind·AoTBench와 같은 결론을 "답의 equivariance"라는 지표로 보임.
 - RQ2: RCD/REqD의 단일 forward 대비 이득 = "알지만 쓰지 않는 정보"의 정량화. Before It Fades·SPOD와 같은 현상을 **출력 수준·역재생 equivariance**로 측정.
 - RQ3 (새로움): 표현 수준 contrast(VT-Contrast λ=1)는 표현에 순서를 넣는 데 성공하지만(P 0.33→0.75) 사용은 줄인다(26.8%→18.2%) — "knowing을 늘려도 using은 늘지 않는다, 오히려 준다"는 학습 개입 결과는 위 문헌에 없다.
+
+---
+
+# TSI(Temporal Self-Instruct) 새로움 점검 (2026-11-23 21:10)
+TSI = 같은 소형 VideoLM이 자연 영상의 앞/뒤 절반을 각각 묘사 → 위치로 정답이 정해지는 순서 QA → 절반은 영상을 역재생하고 정답 반전 → 일반 QA SFT에 섞어 지도학습.
+
+| 요소 | 선례 | TSI와의 차이 |
+|---|---|---|
+| 위치에서 나오는 라벨 (구성상 정답) | **Seq2Time** (CVPR 2025, 2411.16932): 이미지·짧은 클립을 이어 붙인 의사 장영상, 위치 = 자기지도 타임스탬프, "이 캡션 바로 앞/뒤 이미지" 과제. **Visual Jigsaw** (ICLR 2026, 2509.25190): 클립을 섞고 원래 순서를 맞히는 RLVR. T3 (ICLR 2025), VECTOR/MECoT (WACV 2026, 2512.08979): 이어 붙인 클립의 사건 순서 | 이들은 **서로 다른 소스를 이어 붙이거나**(Seq2Time, VECTOR, VISTA) 캡션 없이 순열 자체를 맞힘(Jigsaw). TSI는 **한 자연 영상의 두 절반**과 그 내용 묘사를 묶는다 |
+| 캡션 → 순서 QA | VISTA (2412.00927, 기존 캡션·외부 모델로 QA), Seq2Time (외부 캡션), Distilling VLMs on Millions of Videos (2401.06129, 외부 LLM), T3 | TSI는 **학습 대상 모델 자신의 묘사**만 사용(외부 LLM·캡셔너 없음) |
+| 자기 생성 데이터로 자기 학습 | VideoSAVi (2412.00624, 자기 질문·자기 비평·DPO), Video-STaR (2407.06189), TPO (2501.13919, 자기 선호 데이터) | 이들은 정답이 구성상 정해지지 않는다(자기 비평·선호). TSI는 정답이 **위치로 확정** |
+| 역재생 + 라벨 변환으로 학습 | **Retro-Actions** (Price, ICCVW 2019, 1909.09422): open↔close 등 동작 분류 클래스의 역재생 라벨 교환 증강. VideoQA 증강 제안 (2008.09849, 결과 없음). **CRPO** (2605.21988): 역재생·반전 반사실 RL, change/no-change 보상(정확한 답 매핑 없음) | Retro-Actions는 2019년 분류기(VLM 아님). CRPO는 RL, 바뀐 정답을 모름. TSI는 **같은 질문·반대 정답 쌍을 지도학습**으로, 정답이 구성상 확정 |
+| 평가: 쌍·역재생 일관성 | TempCompass 충돌 영상, TimeBlind (2602.00288), MVP (Krojer et al. 2025, 최소 영상 쌍), AoTBench TDS | TSI의 학습 신호와 같은 원리를 평가에 쓰는 것들 |
+
+**판정**: 개별 요소는 모두 선례가 있다. 네 요소를 이렇게 조합한 연구는 찾지 못했다
+(자기 묘사 + 한 영상의 두 절반 + 위치 라벨 + 역재생 정답 반전 지도학습). → 방법 자체의 새로움은 **조합 수준(incremental)**.
+더 강한 기여는 **발견**이다: 같은 예산에서 표현 수준 contrast(VT-Contrast)는 knowing↑ using↓, 분포 증류(TCD-SD)는 변화 없음,
+답 수준 반사실 감독(TSI)은 using↑ — "시간 사용은 표현 정렬이 아니라 시간에 의존하는 정답으로 감독해야 생긴다".
+
+**리뷰어가 요구할 비교** (같은 예산·같은 데이터에서):
+1. 캡션 없는 순서 과제 (Visual Jigsaw식) → 큐에 추가: 앞뒤 절반 교환 여부 yes/no (swap control)
+2. 이어 붙인 서로 다른 클립 순서 QA (Seq2Time/VECTOR식)
+3. CRPO식 change/no-change RL (2B·6GB에서 RL은 비용 문제)
+4. 역재생 반전 제거 ablation → 큐에 있음 (P8)
