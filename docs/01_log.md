@@ -318,3 +318,14 @@ TempCompass 차원: order 76.0→83.1, attribute 70.2→73.8, speed 62.4→65.4,
 - **P7 지지**: (a) 홀수 σ 반응 27.4 → 37.2, (b) TempCompass order·Vino-T 단일 forward 상승.
 - 학습 방법 중 처음으로 단일 forward의 시간 사용과 정확도가 함께 상승. TOMATO(미세 움직임)는 변화 없음 — 앞/뒤 절반 내용 순서라는 TSI의 범위 밖.
 - 추론 기법과 결합: TSI + hybrid macro 52.84 (베이스 + hybrid 50.26 대비 +2.58 [+1.34,+3.88]), TSI + RCD 50.62. 학습과 추론 기법 효과가 더해진다.
+
+## E1c. TSI 후 표현 진단 — 이중 해리 (2026-11-23 22:05)
+TempCompass 영상 60개, layer 21–24 last-slot 표현 (VT-Contrast가 겨냥한 위치).
+| 모델 | P(history negative가 positive보다 멂) | hist/pos 1−cos 비 | 단일 forward 홀수 σ 반응 | macro |
+|---|---|---|---|---|
+| 베이스 | 0.33 | 0.94 | 26.8% | 44.27 |
+| VT-Contrast λ=1 | 0.75 | 2.20 | 18.2% | 41.44 |
+| TSI | 0.31 | 0.97 | 37.2% | 48.21 |
+- **이중 해리**: VT-Contrast는 knowing↑ using↓, TSI는 knowing→ using↑. TSI 후 last-slot 표현은 베이스와 사실상 동일(pos 0.0028, hist 0.0027).
+- 결론: VT-Contrast가 겨냥한 last-slot 표현의 순서 분리는 시간 사용의 필요조건도 충분조건도 아니다.
+- 한계: 이 진단은 last-slot 토큰만 본다. TSI가 바꾼 곳(질문 토큰의 읽기 경로 등)은 층별 activation patching으로 확인해야 한다.
