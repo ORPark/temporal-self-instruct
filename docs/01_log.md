@@ -192,3 +192,14 @@ LoRA + stop-grad view + 150 step 예산에서는 λ=0.1의 contrast gradient가 
 | 베이스 + deb + TCD α=1 | 71.01 | 73.58 | 83.17 | 52.20 | 19.60 | 12.00 | 30.32 | 48.84 (+4.57 [+3.3,+5.8]) |
 | LM-only + deb + TCD α=1 | 70.38 | 72.12 | 83.50 | 52.40 | 19.00 | 12.20 | 32.75 | 48.91 (+4.63 [+3.3,+6.0]) |
 - LM-only 학습의 이득(+1.49)은 추론 방법과 겹쳐 사라진다(TOMATO만 +2.4). 8프레임에서 최선의 일반 방법은 학습 없는 deb + TCD.
+
+## H12 — "시간에 대한 Flip Test" (Time-Reversal Equivariant Decoding), 결과 보기 전 (2026-11-23 14:20)
+아이디어: 역재생 R은 답을 정해진 방식으로 치환한다(σ: 시간-홀수 질문은 교환, 시간-짝수 질문은 항등). σ는 질문 텍스트만으로 LLM이 추론한다(영상 미사용).
+score(y) = log p(y|V) + log p(σ(y)|R V). 가산 모델 Δ_V = b + o, Δ_R = b − o(b: 방향 무관 편향, o: 순서 증거)에서
+결정값: 그냥 b+o / TCD(α=1) b+3o / **Flip test 2o** (편향 완전 상쇄, 신호 2배). 시간-짝수 질문은 자동으로 평균(앙상블).
+기존 관찰의 설명: TCD가 NExT-QA(σ=항등), Vino-Video(전체 역재생 시 정답 문자 유지 → σ=항등), speed(시간-짝수)에서 실패한 이유.
+예측 (σ = Qwen3.5-2B 텍스트 전용 추론, α 없음):
+- P1: Flip test ≥ TCD α=1 (시간 벤치마크 macro, 베이스 모델)
+- P2: Vino-Video, TempCompass speed에서 TCD와 달리 하락 없음
+- P3: NExT-QA dev에서 베이스 이상 (TCD α=1은 −0.87)
+판정: P1은 paired bootstrap(Flip − TCD) CI로, P2/P3은 점추정 부호로.

@@ -158,3 +158,31 @@ def mcnemar(recsA, recsB, keyA="p", keyB="p", bench_sub=None):
     k = min(b, c)
     p = min(1.0, 2 * sum(comb(n, i) for i in range(k + 1)) / 2 ** n)
     return p, b, c
+
+
+def load_sigma(path):
+    return {json.loads(l)["qid"]: json.loads(l) for l in open(path, encoding="utf-8")}
+
+
+def predict_flip(recs, sig, pert="rev", deb=False, soft=False):
+    """Time-reversal equivariant decoding ("flip test for time"):
+    score(y) = log p(y|V) + log p(sigma(y)|R V); sigma inferred from the question text alone.
+    soft: replace p(sigma(y)|RV) with sum_k P[y][k] p(k|RV). Items without sigma fall back to identity."""
+    for r in recs:
+        o = lsm(r["s_orig"])
+        base = 0.5 * (o + lsm(r["s_optrev"])) if (deb and "s_optrev" in r) else o
+        rv = lsm(r[f"s_{pert}"])
+        n = len(o)
+        s = sig.get(r["qid"])
+        if s is None:
+            sigma = list(range(n)); P = None
+        else:
+            sigma = s["sigma"][:n] if len(s["sigma"]) >= n else list(range(n))
+            P = s.get("P")
+        if soft and P is not None and len(P) == n:
+            pr = np.exp(rv)
+            term = np.log(np.array([sum(P[y][k] * pr[k] for k in range(n)) for y in range(n)]) + 1e-12)
+        else:
+            term = np.array([rv[sigma[y]] for y in range(n)])
+        r["p"] = int(np.argmax(base + term))
+    return recs
