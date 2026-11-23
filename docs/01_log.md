@@ -329,3 +329,8 @@ TempCompass 영상 60개, layer 21–24 last-slot 표현 (VT-Contrast가 겨냥�
 - **이중 해리**: VT-Contrast는 knowing↑ using↓, TSI는 knowing→ using↑. TSI 후 last-slot 표현은 베이스와 사실상 동일(pos 0.0028, hist 0.0027).
 - 결론: VT-Contrast가 겨냥한 last-slot 표현의 순서 분리는 시간 사용의 필요조건도 충분조건도 아니다.
 - 한계: 이 진단은 last-slot 토큰만 본다. TSI가 바꾼 곳(질문 토큰의 읽기 경로 등)은 층별 activation patching으로 확인해야 한다.
+
+## P10 — TSI의 일반 QA 부작용 (2026-11-23 22:29)
+NExT-QA dev (학습 미사용 영상 490개, MC 1,936): 베이스 69.83 / LM-only 75.72 / TSI 75.93 (TSI − LM-only +0.21, McNemar p=0.74).
+- **P10 지지**: TSI는 일반 영상 QA를 해치지 않는다 (RCD는 dev에서 −0.87이었다).
+- 클라우드 파일럿 코드 경로 축소판 검증(0.8B, fp32, gc 끔) 통과.
