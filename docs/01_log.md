@@ -267,3 +267,10 @@ Vinoground Video 형식(두 구간)을 이용하는 형식 전용 방법이므�
 - P5: Vino-T·TempCompass order 점추정 상승, 주 분석 차이는 유의하지 않음(hybrid가 Vino-T 이득을 이미 가져감).
 - TSD 단독 Vino-T 문항 단위 정확도 78.0% (베이스 59.1, RCD 66.5) — Flip test의 교환 문항 77.9%와 수렴: 8프레임에서 꺼낼 수 있는 정보의 상한 근처로 보임.
 - TempCompass의 TSD 대상 문항(730): 원본 75.8 → 83.0, TSD 단독 81.9.
+
+## H15 — Temporal Self-Instruct (TSI), 결과 보기 전 (2026-11-23 16:00) [연구 질문용]
+TSD는 시간 논리를 바깥에서 짜 넣는다. TSI는 그것을 모델 안으로 학습시킨다: 학습용 NExT-QA 영상(dev 제외)의 앞/뒤 절반을 같은 2B 모델이
+한 문장씩 묘사(c1, c2, greedy) → 정답이 구성상 정해진 순서 QA를 만든다("Does c1 happen before c2?" yes/no, "A. c1, then c2 / B. c2, then c1").
+50%는 영상을 역재생(slot 순서 반전)하고 정답을 뒤집는다 → 역재생 equivariance를 직접 학습. 두 묘사가 비슷하면(Jaccard ≥ 0.6) 제외.
+학습: LM-only와 같은 1,200 QA 샘플 + 보조 TSI 손실(λ=1, 샘플당 50% 확률). 외부 LLM·사람 라벨 없음.
+평가: 디코딩 기법 없이 단일 forward. 예측 P7: (a) 시간-홀수 σ 반응률 > 26.8%(베이스)·27.4%(LM-only), (b) TempCompass order와 Vino-T 단일 forward 정확도 > LM-only.

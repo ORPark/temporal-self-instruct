@@ -8,7 +8,7 @@ VT-Contrast (Shi et al. 2026), reimplemented from the paper:
 Duplicate negatives (sampling with replacement) are computed once and weighted by log(count), which is
 exactly equivalent to repeating them in the InfoNCE denominator.
 """
-import argparse, itertools, json, math, os, random, sys, time, glob
+import argparse, itertools, json, math, os, random, re, sys, time, glob
 import torch
 import torch.nn.functional as F
 
@@ -117,6 +117,9 @@ def main():
     ap.add_argument("--sd_temporal_only", type=int, default=0)
     ap.add_argument("--aot_lam", type=float, default=0.0, help="arrow-of-time auxiliary QA weight")
     ap.add_argument("--aot_frac", type=float, default=0.5, help="probability of adding an AoT sample per QA sample")
+    ap.add_argument("--tsi_lam", type=float, default=0.0, help="Temporal Self-Instruct auxiliary order-QA weight")
+    ap.add_argument("--tsi_frac", type=float, default=0.5)
+    ap.add_argument("--tsi_path", default="outputs/tsi/half_captions.jsonl")
     ap.add_argument("--steps", type=int, default=150)
     ap.add_argument("--accum", type=int, default=8)
     ap.add_argument("--lr", type=float, default=1e-4)
@@ -151,6 +154,16 @@ def main():
     sched = torch.optim.lr_scheduler.LambdaLR(opt, lambda s: min(1.0, (s + 1) / warm) * (0.1 + 0.9 * 0.5 * (1 + math.cos(math.pi * min(1.0, s / total)))))
     scaler = torch.amp.GradScaler("cuda", init_scale=32.0, growth_interval=100)
     rows = load_nextqa(a.seed)
+    tsi = {}
+    if a.tsi_lam > 0:
+        def _norm(t):
+            return " ".join(re.sub(r"[^a-z0-9 ]", " ", t.lower()).split())
+        for l in open(a.tsi_path, encoding="utf-8"):
+            x = json.loads(l)
+            w1, w2 = set(_norm(x["c1"]).split()), set(_norm(x["c2"]).split())
+            if w1 and w2 and len(w1 & w2) / len(w1 | w2) < 0.6:
+                tsi[x["vid"]] = (x["c1"].strip().rstrip("."), x["c2"].strip().rstrip("."))
+        print(f"TSI videos with distinct half captions: {len(tsi)}", flush=True)
     need = a.steps * a.accum
     print(f"train rows {len(rows)}; using {need} samples ({need/len(rows):.2f} epochs)", flush=True)
     pm.train()
@@ -262,6 +275,32 @@ def main():
                 sd = (qd * (torch.log(qd + 1e-12) - F.log_softmax(logits, -1))).sum(-1).mean()
                 loss = loss + a.sd_lam * sd
                 rec.update(sd=sd.item())
+            if a.tsi_lam > 0 and vid in tsi and rng.random() < a.tsi_frac:
+                # Temporal Self-Instruct: order QA built from the model's own half captions; the label is
+                # known by construction. With the video reversed (slot order) the label flips.
+                c1, c2 = tsi[vid]
+                lo = lambda t: t[0].lower() + t[1:] if t else t
+                rev = rng.random() < 0.5
+                order = list(range(T))[::-1] if rev else list(range(T))
+                early, late = (c2, c1) if rev else (c1, c2)
+                if rng.random() < 0.5:
+                    x, y = (early, late) if rng.random() < 0.5 else (late, early)
+                    tq = (f'Does "{lo(x)}" happen before "{lo(y)}" in this video?' + chr(10) + "Answer yes or no.")
+                    tans = "yes" if (x, y) == (early, late) else "no"
+                else:
+                    first_is_true = rng.random() < 0.5
+                    oa, ob = (f"{early}, then {lo(late)}", f"{late}, then {lo(early)}")
+                    if not first_is_true:
+                        oa, ob = ob, oa
+                    tq = ("Which option describes the order of events in this video?" + chr(10) + f"A. {oa}" + chr(10) + f"B. {ob}"
+                          + chr(10) + "Answer with the option's letter from the given choices directly.")
+                    tans = "A" if first_is_true else "B"
+                bt = m.build(enc, tq, order=order, answer=tans)
+                ids_t = bt["input_ids"]; plt = bt["prompt_len"]
+                ht = fwd([ids_t], [bt["feats"]], [list(bt["grid"])])
+                tl = F.cross_entropy((ht[0, plt - 1:len(ids_t) - 1] @ W.T).float(), torch.tensor(ids_t[plt:], device=dev))
+                loss = loss + a.tsi_lam * tl
+                rec.update(tsi=tl.item())
             if a.aot_lam > 0 and rng.random() < a.aot_frac:
                 # arrow-of-time auxiliary QA on the same clip: frame-level reversed vs original
                 rev = rng.random() < 0.5
