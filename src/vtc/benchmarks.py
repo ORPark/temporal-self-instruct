@@ -85,7 +85,7 @@ def nextqa_dev(n_train=1200, seed=1234):
     d = json.load(open(f"{RAW}/llava_video/0_30_s_nextqa/0_30_s_nextqa_mc_qa_processed.json", encoding="utf-8"))
     for k, x in enumerate(d):
         vid = os.path.splitext(os.path.basename(x["video"]))[0]
-        if vid in used or not os.path.exists(os.path.join(ROOT, "data", "feats", "Qwen3.5-2B", "nextqa_f8", vid + ".pt")):
+        if vid in used or not os.path.exists(os.path.join(ROOT, "data", "feats", os.environ.get("VTC_MODEL", "Qwen/Qwen3.5-2B").split("/")[-1], "nextqa_f8", vid + ".pt")):
             continue
         q = x["conversations"][0]["value"].replace("<image>\n", "").strip()
         q = q.replace("Please provide your answer by stating the letter followed by the full option.",

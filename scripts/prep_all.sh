@@ -2,7 +2,7 @@
 # Sequential: download -> extract frames (from archive, in memory) -> delete archive. Keeps peak disk low.
 set -e
 cd "$(dirname "$0")/.."
-PY=.venv/Scripts/python
+PY=${PY:-.venv/Scripts/python}
 export HF_HUB_DISABLE_SYMLINKS_WARNING=1 PYTHONIOENCODING=utf-8
 for n in 1 2 3; do
   [ -f data/raw/tomato/part_00$n.zip ] || $PY scripts/download.py tomato_part$n

@@ -4,7 +4,7 @@ usage: gen_half_captions.py --out outputs/tsi/half_captions.jsonl [--max_new 24]
 import argparse, glob, json, os, sys, time
 import torch
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
-from vtc.core import VTModel, load_feats, FEATS
+from vtc.core import VTModel, load_feats, FEATS, MODEL_TAG
 from vtc.benchmarks import nextqa_dev
 
 PROMPT = "Describe the main action in this video in one short sentence."
@@ -39,7 +39,7 @@ def main():
     a = ap.parse_args()
     os.makedirs(os.path.dirname(a.out), exist_ok=True)
     dev_vids = {it["vid"] for it in nextqa_dev()}
-    vids = sorted(os.path.splitext(os.path.basename(p))[0] for p in glob.glob(os.path.join(FEATS, "Qwen3.5-2B", "nextqa_f8", "*.pt")))
+    vids = sorted(os.path.splitext(os.path.basename(p))[0] for p in glob.glob(os.path.join(FEATS, MODEL_TAG, "nextqa_f8", "*.pt")))
     vids = [v for v in vids if v not in dev_vids]
     done = {json.loads(l)["vid"] for l in open(a.out, encoding="utf-8")} if os.path.exists(a.out) else set()
     m = VTModel(vision_on_gpu=False)
@@ -48,7 +48,7 @@ def main():
         for k, v in enumerate(vids):
             if v in done:
                 continue
-            enc = load_feats("Qwen3.5-2B", "nextqa", v, 8)
+            enc = load_feats(MODEL_TAG, "nextqa", v, 8)
             T = enc["grid"][0]
             c1 = greedy(m, enc, list(range(T // 2)), a.max_new)
             c2 = greedy(m, enc, list(range(T // 2, T)), a.max_new)

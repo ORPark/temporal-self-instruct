@@ -5,7 +5,9 @@ from huggingface_hub import hf_hub_download, snapshot_download
 RAW = os.path.join(os.path.dirname(__file__), "..", "data", "raw")
 jobs = sys.argv[1:]
 for j in jobs:
-    if j == "model2b":
+    if j.startswith("model:"):
+        snapshot_download(j.split(":", 1)[1])
+    elif j == "model2b":
         snapshot_download("Qwen/Qwen3.5-2B")
     elif j == "model4b":
         snapshot_download("Qwen/Qwen3.5-4B")

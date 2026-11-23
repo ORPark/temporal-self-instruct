@@ -13,7 +13,7 @@ import torch
 import torch.nn.functional as F
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
-from vtc.core import VTModel, load_feats, Capture, last_slot_positions
+from vtc.core import VTModel, load_feats, Capture, last_slot_positions, MODEL_TAG, DTYPE
 
 TEMPORAL_KW = ("before", "after", "first", "then", "end of", "beginning", "start", "begin", "finally", "last",
                "while", "when", "during", "next", "later", "earlier", "previous", "afterwards", "until", "once")
@@ -82,7 +82,7 @@ def assemble(enc, enc_r, variant):
 def load_nextqa(seed):
     base = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "data", "raw", "llava_video", "0_30_s_nextqa")
     have = {os.path.splitext(os.path.basename(p))[0] for p in
-            glob.glob(os.path.join(base, "..", "..", "..", "feats", "Qwen3.5-2B", "nextqa_f8", "*.pt"))}
+            glob.glob(os.path.join(base, "..", "..", "..", "feats", MODEL_TAG, "nextqa_f8", "*.pt"))}
     rows = []
     for f in ["0_30_s_nextqa_mc_qa_processed.json", "0_30_s_nextqa_oe_qa_processed.json"]:
         for d in json.load(open(os.path.join(base, f), encoding="utf-8")):
@@ -123,6 +123,7 @@ def main():
     ap.add_argument("--tsi_rev_prob", type=float, default=0.5, help="share of TSI samples shown with the video reversed (label flipped)")
     ap.add_argument("--swap_lam", type=float, default=0.0, help="caption-free half-swap ordering control weight")
     ap.add_argument("--swap_frac", type=float, default=0.5)
+    ap.add_argument("--gc", type=int, default=1, help="gradient checkpointing")
     ap.add_argument("--steps", type=int, default=150)
     ap.add_argument("--accum", type=int, default=8)
     ap.add_argument("--lr", type=float, default=1e-4)
@@ -138,7 +139,8 @@ def main():
 
     m = VTModel(vision_on_gpu=False)
     from peft import LoraConfig, get_peft_model
-    m.model.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
+    if a.gc:
+        m.model.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
     cfg = LoraConfig(r=a.rank, lora_alpha=2 * a.rank, lora_dropout=0.05, bias="none",
                      target_modules=r".*language_model.*\.(in_proj_qkv|in_proj_z|out_proj|q_proj|k_proj|v_proj|o_proj|gate_proj|up_proj|down_proj)$")
     pm = get_peft_model(m.model, cfg)
@@ -155,7 +157,7 @@ def main():
     total = a.steps
     warm = max(1, int(0.05 * total))
     sched = torch.optim.lr_scheduler.LambdaLR(opt, lambda s: min(1.0, (s + 1) / warm) * (0.1 + 0.9 * 0.5 * (1 + math.cos(math.pi * min(1.0, s / total)))))
-    scaler = torch.amp.GradScaler("cuda", init_scale=32.0, growth_interval=100)
+    scaler = torch.amp.GradScaler("cuda", init_scale=32.0, growth_interval=100, enabled=(m.dtype == torch.float16))
     rows = load_nextqa(a.seed)
     tsi = {}
     if a.tsi_lam > 0:
@@ -191,7 +193,7 @@ def main():
     for step in range(a.steps):
         for micro in range(a.accum):
             vid, q, ans = rows[it % len(rows)]; it += 1
-            enc = load_feats("Qwen3.5-2B", "nextqa", vid, 8)
+            enc = load_feats(MODEL_TAG, "nextqa", vid, 8)
             T, H, Wd = enc["grid"]; n = H * Wd // 4
             b = m.build(enc, q, answer=ans)
             ids = b["input_ids"][: b["prompt_len"] + a.max_answer_tokens]
@@ -207,7 +209,7 @@ def main():
             loss = lm_loss
             rec = {"lm": lm_loss.item()}
             need_rev = a.neg_mode.startswith("frame") or a.aot_lam > 0
-            enc_r = load_feats("Qwen3.5-2B", "nextqa_rev", vid, 8) if need_rev else None
+            enc_r = load_feats(MODEL_TAG, "nextqa_rev", vid, 8) if need_rev else None
             if use_con:
                 frame_mode = a.neg_mode.startswith("frame")
                 pool = frame_pool(T, a.neg_mode) if frame_mode else neg_pool(T, a.neg_mode)

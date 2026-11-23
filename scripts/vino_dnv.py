@@ -9,7 +9,7 @@ import argparse, io, json, os, pickle, re, sys, time
 import numpy as np
 from PIL import Image
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
-from vtc.core import VTModel, load_feats, FRAMES
+from vtc.core import VTModel, load_feats, FRAMES, MODEL_TAG
 from vtc.benchmarks import vinoground
 
 
@@ -47,7 +47,7 @@ def main():
     with open(path, "a", encoding="utf-8") as fo:
         for k, it in enumerate(items):
             cap = re.search(r"Caption:\s*(.+?)\n", it["question"]).group(1).strip()
-            enc = load_feats("Qwen3.5-2B", it["store"], it["vid"], a.frames)
+            enc = load_feats(MODEL_TAG, it["store"], it["vid"], a.frames)
             T = enc["grid"][0]
             s1, s2, how = segments(it["vid"], a.frames, T)
             q = f"Does the following caption describe this video? Caption: {cap}\nAnswer yes or no."

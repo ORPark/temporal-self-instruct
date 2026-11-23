@@ -22,6 +22,13 @@ FRAMES = os.path.join(ROOT, "data", "frames")
 MAX_PIX = 360 * 360
 FACTOR = 32
 
+# Model / precision are chosen by environment so every script follows the same setting.
+# Local default: Qwen3.5-2B in fp16 (GTX 1060). Cloud pilot: VTC_MODEL=Qwen/Qwen3.5-9B VTC_DTYPE=bf16.
+MODEL_NAME = os.environ.get("VTC_MODEL", "Qwen/Qwen3.5-2B")
+MODEL_TAG = MODEL_NAME.split("/")[-1]
+DTYPE = {"fp16": torch.float16, "bf16": torch.bfloat16, "fp32": torch.float32}[os.environ.get("VTC_DTYPE", "fp16")]
+ATTN = os.environ.get("VTC_ATTN", "sdpa")
+
 
 def sample_idx(n, N):
     return [min(n - 1, int((i + 0.5) * n / N)) for i in range(N)]
@@ -70,12 +77,15 @@ def expand_cache(cache, B):
 
 
 class VTModel:
-    def __init__(self, name="Qwen/Qwen3.5-2B", dtype=torch.float16, device="cuda", vision_on_gpu=True, llm_on_gpu=True):
+    def __init__(self, name=None, dtype=None, device="cuda", vision_on_gpu=True, llm_on_gpu=True):
         from transformers import AutoProcessor, AutoModelForImageTextToText
+        name = name or MODEL_NAME
+        dtype = dtype or DTYPE
         self.name, self.dtype, self.device = name, dtype, device
+        self.tag = name.split("/")[-1]
         self.proc = AutoProcessor.from_pretrained(name)
         self.tok = self.proc.tokenizer
-        self.model = AutoModelForImageTextToText.from_pretrained(name, dtype=dtype, attn_implementation="sdpa")
+        self.model = AutoModelForImageTextToText.from_pretrained(name, dtype=dtype, attn_implementation=ATTN)
         self.model.eval()
         if llm_on_gpu:
             self.model.model.language_model.to(device)

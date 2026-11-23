@@ -31,7 +31,7 @@ def perm_for(kind, T, vid):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", required=True)
-    ap.add_argument("--model", default="Qwen/Qwen3.5-2B")
+    ap.add_argument("--model", default=os.environ.get("VTC_MODEL", "Qwen/Qwen3.5-2B"))
     ap.add_argument("--adapter", default=None)
     ap.add_argument("--frames", type=int, default=8)
     ap.add_argument("--perturb", default="orig")

@@ -5,7 +5,7 @@ usage: diag_reps.py --out outputs/diag/<name> [--adapter dir] [--store tempcompa
 import argparse, itertools, json, os, sys, glob, random
 import numpy as np, torch, torch.nn.functional as F
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
-from vtc.core import VTModel, load_feats, Capture, last_slot_positions, FEATS
+from vtc.core import VTModel, load_feats, Capture, last_slot_positions, FEATS, MODEL_TAG
 
 def kn(p):
     K = len(p); return 2 * sum(p[i] > p[j] for i in range(K) for j in range(i + 1, K)) / (K * (K - 1))
@@ -20,11 +20,11 @@ if a.adapter:
     m.model = PeftModel.from_pretrained(m.model, a.adapter).merge_and_unload(); m.model.eval()
 lo, hi = map(int, a.layers.split("-"))
 cap = Capture([m.model.model.language_model.layers[i - 1] for i in range(lo, hi + 1)])
-vids = sorted(os.path.splitext(os.path.basename(p))[0] for p in glob.glob(os.path.join(FEATS, "Qwen3.5-2B", f"{a.store}_f8", "*.pt")))
+vids = sorted(os.path.splitext(os.path.basename(p))[0] for p in glob.glob(os.path.join(FEATS, MODEL_TAG, f"{a.store}_f8", "*.pt")))
 random.Random(0).shuffle(vids); vids = vids[:a.n]
 rows = []
 for k, vid in enumerate(vids):
-    enc = load_feats("Qwen3.5-2B", a.store, vid, 8)
+    enc = load_feats(MODEL_TAG, a.store, vid, 8)
     T, H, W = enc["grid"]; n = H * W // 4
     perms = list(itertools.permutations(range(T)))           # includes identity (anchor)
     drops = [[s for s in range(T) if s != d] for d in range(T - 1)]

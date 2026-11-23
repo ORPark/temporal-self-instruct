@@ -5,7 +5,7 @@ import argparse, os, sys, glob, time, torch
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
 from vtc.core import VTModel, load_video, feat_path, FRAMES
 ap = argparse.ArgumentParser(); ap.add_argument("store"); ap.add_argument("N", type=int)
-ap.add_argument("--list", default=None); ap.add_argument("--model", default="Qwen/Qwen3.5-2B")
+ap.add_argument("--list", default=None); ap.add_argument("--model", default=os.environ.get("VTC_MODEL", "Qwen/Qwen3.5-2B"))
 ap.add_argument("--reverse", type=int, default=0, help="frame-level reversal (also reverses order inside each 2-frame slot); clock stays increasing")
 a = ap.parse_args()
 tag = a.model.split("/")[-1]

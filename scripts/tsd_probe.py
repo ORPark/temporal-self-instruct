@@ -7,7 +7,7 @@ import argparse, json, os, re, sys, time
 from collections import defaultdict
 import torch
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
-from vtc.core import VTModel, load_feats
+from vtc.core import VTModel, load_feats, MODEL_TAG
 from vtc.benchmarks import LOADERS, _OPT_RE
 from vtc.decompose import parse_pair
 
@@ -65,7 +65,7 @@ def main():
         t0 = time.time()
         with open(path, "a", encoding="utf-8") as fo:
             for k, ((store, vid), its) in enumerate(sorted(byvid.items())):
-                enc = load_feats("Qwen3.5-2B", store, vid, a.frames)
+                enc = load_feats(MODEL_TAG, store, vid, a.frames)
                 T = enc["grid"][0]
                 halves = [list(range(T // 2)), list(range(T // 2, T))]
                 events = sorted({e for _, pr in its for p in pr if p for e in p})

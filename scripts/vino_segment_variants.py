@@ -8,7 +8,7 @@ import glob, io, os, pickle, sys
 import numpy as np, torch
 from PIL import Image
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
-from vtc.core import VTModel, FRAMES, MAX_PIX, FACTOR, feat_path, sample_idx
+from vtc.core import VTModel, FRAMES, MAX_PIX, FACTOR, feat_path, sample_idx, MODEL_TAG
 import math
 
 N = int(sys.argv[1]) if len(sys.argv) > 1 else 8
@@ -17,7 +17,7 @@ src = os.path.join(FRAMES, "vinoground_concat")
 stats = {"black": 0, "mid": 0}
 for f in sorted(glob.glob(os.path.join(src, "*.pkl"))):
     vid = os.path.splitext(os.path.basename(f))[0]
-    outs = {k: feat_path("Qwen3.5-2B", f"vinoground_concat_{k}", vid, N) for k in ("segswap", "segrev")}
+    outs = {k: feat_path(MODEL_TAG, f"vinoground_concat_{k}", vid, N) for k in ("segswap", "segrev")}
     if all(os.path.exists(p) for p in outs.values()):
         continue
     rec = pickle.load(open(f, "rb"))
