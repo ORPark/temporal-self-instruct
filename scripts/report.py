@@ -5,7 +5,7 @@ usage: report.py RUN [RUN ...] [--rules orig,tcd:rev:1.0,...] [--boot 2000]
 The first (run, rule) row is the reference for paired bootstrap 95% CIs."""
 import argparse, copy, os, sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
-from vtc.analysis import merge_runs, predict, headline, by_dim, order_sensitivity, paired_bootstrap, format_validity, HEAD
+from vtc.analysis import merge_runs, predict, headline, by_dim, order_sensitivity, paired_bootstrap, format_validity, HEAD, equivariance, load_sigma
 
 ap = argparse.ArgumentParser()
 ap.add_argument("runs", nargs="+")
@@ -75,6 +75,13 @@ if a.dims:
         print(("| " + name).ljust(w) + " | " + " | ".join(f"{d.get(x, float('nan')):9.2f}" for x in dims) + " |")
 
 if a.extra:
+    sig_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "outputs", "sigma", "rules.jsonl")
+    if os.path.exists(sig_path):
+        S = load_sigma(sig_path)
+        print("\nResearch-question metric (single forward): time-odd flips per sigma / time-even stays")
+        for name, r in runs:
+            if r and "s_rev" in r[0]:
+                print(f"  {name}:", {k: (round(v, 1) if isinstance(v, float) else v) for k, v in equivariance(r, S).items()})
     for name, r in runs:
         for pert in ("rev", "frev"):
             if r and f"s_{pert}" in r[0]:

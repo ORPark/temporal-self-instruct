@@ -207,3 +207,68 @@ def predict_hybrid(recs, sig, pert="rev", alpha=1.0, deb=False):
             sc = base + alpha * (o - rv)
         r["p"] = int(np.argmax(sc))
     return recs
+
+
+def add_tsd(recs, tsd_path_dir, beta=1.0, frames=8):
+    """Add Temporal-to-Static Decomposition scores to an existing prediction rule's scores.
+    Requires r['_score'] (numpy array) set by a rule; options with no parsed pair get +0.
+    yes/no: +beta*s/2 to yes, -beta*s/2 to no."""
+    T = {}
+    for b in ("tempcompass", "vinoground"):
+        p = os.path.join(tsd_path_dir, f"{b}_f{frames}.jsonl")
+        if os.path.exists(p):
+            for l in open(p, encoding="utf-8"):
+                x = json.loads(l); T[x["qid"]] = x
+    n_used = 0
+    for r in recs:
+        sc = np.array(r["_score"], dtype=float)
+        t = T.get(r["qid"])
+        if t is not None:
+            n_used += 1
+            if r["sub"] == "yn":
+                s = t["tsd"][0]
+                sc = sc + np.array([beta * s / 2, -beta * s / 2])
+            elif len(t["tsd"]) == len(sc):
+                sc = sc + beta * np.array([0.0 if v is None else v for v in t["tsd"]])
+        r["p"] = int(np.argmax(sc))
+    return recs, n_used
+
+
+def scores_rule(recs, rule, sig=None, alpha=1.0, pert="rev"):
+    """Set r['_score'] for: orig | rcd | hybrid."""
+    for r in recs:
+        o = lsm(r["s_orig"]); n = len(o)
+        if rule == "orig":
+            sc = o
+        elif rule == "rcd":
+            sc = o + alpha * (o - lsm(r[f"s_{pert}"]))
+        elif rule == "hybrid":
+            rv = lsm(r[f"s_{pert}"]); s = sig.get(r["qid"]) if sig else None
+            if s is not None and s.get("valid", True) and s["sigma"] is not None and len(s["sigma"]) == n \
+                    and s["sigma"] != list(range(n)):
+                sc = o + np.array([rv[s["sigma"][y]] for y in range(n)])
+            else:
+                sc = o + alpha * (o - rv)
+        else:
+            raise ValueError(rule)
+        r["_score"] = sc.tolist(); r["p"] = int(np.argmax(sc))
+    return recs
+
+
+def equivariance(recs, sig, pert="rev"):
+    """Research-question metric (single forward, no decoding tricks): on time-odd items (rule sigma is a
+    non-identity map) the share whose reversed-video prediction equals sigma(original prediction); on
+    time-even items the share whose prediction is unchanged. Vinoground video items are excluded."""
+    odd, even = [], []
+    for r in recs:
+        s = sig.get(r["qid"])
+        if not s or not s.get("valid", True) or s["sigma"] is None or f"s_{pert}" not in r:
+            continue
+        if r["bench"] == "vinoground" and r["sub"] == "video":
+            continue
+        n = len(r["s_orig"]); g = s["sigma"]
+        if len(g) != n:
+            continue
+        po, pr = int(np.argmax(r["s_orig"])), int(np.argmax(r[f"s_{pert}"]))
+        (odd if g != list(range(n)) else even).append(pr == g[po] if g != list(range(n)) else pr == po)
+    return {"odd_flip": 100 * float(np.mean(odd)), "even_stay": 100 * float(np.mean(even)), "n_odd": len(odd), "n_even": len(even)}

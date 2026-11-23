@@ -229,3 +229,31 @@ score(y) = log p(y|V) + log p(σ(y)|R V). 가산 모델 Δ_V = b + o, Δ_R = b �
   **판정은 아직 계산되지 않은 16프레임 평가로 한다**: 예측 P4 — 16프레임에서 hybrid ≥ RCD (macro, 점추정).
 - 사후 탐색(8프레임, 규칙을 만든 같은 데이터): hybrid macro — 베이스 50.26, LM-only 50.10 (RCD 47.52 / 47.95). 이득은 Vino-T(63.0)와 Vino-G(14.0).
   deb와 결합하면 하락(48.54): 교환 문항에서는 Flip이 이미 문자 편향을 상쇄하므로 이중 보정. dev 69.06(RCD 68.96과 비슷).
+
+## H13 — Temporal-to-Static Decomposition (TSD), 결과 보기 전 (2026-11-23 15:30)
+아이디어: 모델은 정적 인식에 강하고(action 92.5%) 순서에 약하다(order 78%, direction 55%). 순서 보기 "A, then B / A before B / from A to B"를
+정적 질문의 조합으로 바꾼다. 영상을 앞 절반 H1(slot 0–1)과 뒤 절반 H2(slot 2–3)로 나누고 z(E|H) = log p(yes) − log p(no) for
+"Does this video show the following: E?". s = [z(A|H1) − z(A|H2)] + [z(B|H2) − z(B|H1)] (순서를 뒤집은 보기는 정확히 −s → 사건 존재 편향 상쇄).
+적용: TempCompass, Vinoground Text (보기 2개 이상에서 사건 쌍 파싱 가능, 사건은 2단어 이상). TOMATO는 보기가 움직임 패턴이라 사전 제외.
+판정: 주 분석 hybrid + β·s (β=1), 보조 RCD + s, 원본 + s, β=0.5. 예측 P5: Vino-T와 TempCompass order가 hybrid보다 오른다(점추정), macro는 hybrid 이상.
+
+## H14 — Divide-and-Verify (Vinoground Video 전용), 결과 보기 전 (2026-11-23 15:35)
+H8에서 Vino-Video의 병목은 "한 영상 안 두 구간 비교"로 판명. 비교를 시키지 않는다: 이어 붙인 영상을 검은 프레임에서 두 구간으로 나누고(영상에서 검출, 없으면 가운데),
+구간마다 "Does the following caption describe this video?" yes/no의 logit z를 구한다. 16프레임 특징(8 slot) 사용. 구간 역재생 z_rev도 계산.
+판정 규칙: 주 = argmax_k [z_k − z_k,rev] (구간별 RCD), 보조 = argmax_k z_k. 예측 P6: Vino-Video > 24.6 (지금까지 최고), Vino-Group 상승.
+Vinoground Video 형식(두 구간)을 이용하는 형식 전용 방법이므로 일반 방법 수치와 분리 보고.
+
+## 연구 질문과 성능의 분리 (2026-11-23 15:45)
+논문의 연구 질문 = "모델이 (단일 forward에서) 시간의 흐름을 이용해 판단하게 만들 수 있는가". 디코딩 기법(RCD, Flip, deb)과 분해 기법(TSD, Divide-and-Verify)은
+성능을 올리지만 이 질문에 답하지 않는다(TSD는 시간 논리를 사람이 짜 넣고 모델에는 정적 인식만 시킨다 → 연구 질문과 반대 방향).
+**연구 질문용 지표 (단일 forward, 규칙 σ 정확 매칭 문항)**: 시간-홀수 문항에서 역재생 시 답이 σ대로 바뀌는 비율 / 시간-짝수 문항에서 유지되는 비율.
+| 모델 | 홀수: σ대로 바뀜 (n=2104) | 짝수: 유지 (n=3170) |
+|---|---|---|
+| 베이스 | 26.8% | 88.7% |
+| LM-only | 27.4% | 88.3% |
+| VT-Contrast λ=0.1 | 25.7% | 87.6% |
+| VT-Contrast λ=1.0 | 18.2% | 92.9% |
+| AoT | 27.3% | 88.5% |
+- 베이스는 시간-홀수 문항의 73%에서 역재생해도 같은 답 → 시간 흐름을 거의 쓰지 않는다. 학습 방법 중 이를 올린 것은 없고, VT-Contrast λ=1.0은 낮춘다.
+- 디코딩 기법의 단일 forward 대비 이득(+3~6pt) = "모델이 알지만 쓰지 않는 시간 정보". 연구 질문에 맞는 학습의 목표 = 이 간극을 단일 forward에서 메우기.
+- 큐 재배치: TCD self-distillation, history-only VT-Contrast, 답 수준 margin, frame_hist를 먼저 → 이후 Divide-and-Verify, 16프레임.
