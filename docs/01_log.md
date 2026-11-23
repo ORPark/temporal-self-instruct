@@ -334,3 +334,11 @@ TempCompass 영상 60개, layer 21–24 last-slot 표현 (VT-Contrast가 겨냥�
 NExT-QA dev (학습 미사용 영상 490개, MC 1,936): 베이스 69.83 / LM-only 75.72 / TSI 75.93 (TSI − LM-only +0.21, McNemar p=0.74).
 - **P10 지지**: TSI는 일반 영상 QA를 해치지 않는다 (RCD는 dev에서 −0.87이었다).
 - 클라우드 파일럿 코드 경로 축소판 검증(0.8B, fp32, gc 끔) 통과.
+
+## P9 중간 — TSI seed 2 (2026-11-24 01:05)
+| | 단일 forward macro | 홀수 σ 반응 | 짝수 유지 | TC order | Vino-T |
+|---|---|---|---|---|---|
+| TSI seed 1 | 48.21 | 37.2% | 85.4% | 83.1 | 49.6 |
+| TSI seed 2 | 47.84 | 37.5% | 84.8% | 81.7 | 48.0 |
+TSI s2 vs LM-only(seed 1): macro +2.07 [+1.0,+3.1], TC-MC +2.03*, TC-YN +4.00*, Vino-T +8.80*, TOMATO +0.07, Vino-V −1.20.
+seed 간 차이가 작다(σ 반응 0.3pt, macro 0.4pt). 정식 판정은 LM-only seed 2와 비교 후.
