@@ -13,6 +13,7 @@ ap.add_argument("--rules", default="orig")
 ap.add_argument("--boot", type=int, default=2000)
 ap.add_argument("--dims", type=int, default=1)
 ap.add_argument("--extra", type=int, default=0, help="print order sensitivity / format validity")
+ap.add_argument("--frames", type=int, default=8)
 a = ap.parse_args()
 
 
@@ -32,7 +33,7 @@ runs = []
 for spec in a.runs:
     name, dirs = (spec.split("=", 1) if "=" in spec else (None, spec))
     dirs = dirs.split("+")
-    r = merge_runs(*dirs)
+    r = merge_runs(*dirs, frames=a.frames)
     runs.append((name or os.path.basename(os.path.normpath(dirs[0])), r))
 
 variants = []
