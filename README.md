@@ -1,6 +1,6 @@
 # Study-VT_Contrast
 
-*The Shape of Time: Video-Token Contrast for Temporal Understanding in VideoLMs* (Shi et al., EMNLP 2026, arXiv 2609.04110)를 GTX 1060 6GB 한 장에서 재현하고, 선행연구가 놓친 지점을 가설로 세워 검증하면서 성능을 올리는 프로젝트.
+*The Shape of Time: Video-Token Contrast for Temporal Understanding in VideoLMs* (Shi et al., EMNLP 2026, arXiv 2609.04110)재현 및 보완
 
 - 계획·가설·판정 기준 (결과 보기 전에 작성): [docs/00_plan.md](docs/00_plan.md)
 - 실험 로그 (시간순, 결과 그대로): [docs/01_log.md](docs/01_log.md)
