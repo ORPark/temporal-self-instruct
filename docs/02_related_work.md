@@ -64,3 +64,60 @@
 - 가장 가까운 것: CRPO(텍스트 LLM이 반전·역재생 시 답이 바뀌는지 판단, 단 학습 보상용이고 명시적 매핑 없음), 2607.12304(결정적 라벨 매핑, 진단용), TAI(역재생 hidden-state 차이 주입), 자세 추정 flip test(라벨 교환 TTA).
 - 차별점 후보: (1) 시간 대칭의 라벨 작용 σ를 **언어 공간에서 LLM이 추론**해 추론 시 equivariant 결합, (2) 출력 수준 대비 디코딩이 언제 실패하는지를 시간 패리티(σ=교환 vs 항등)로 통일 설명, (3) {e, P, T, PT} 군으로 확장.
 - 리스크: CRPO의 router와 2607.12304의 매핑이 같은 재료를 이미 갖고 있어 "조합의 새로움"으로 보일 수 있다. 효과 크기가 RCD보다 확실히 커야 설득력이 있다.
+
+---
+
+# 좁힌 연구 질문 기준 재정리 (2026-11-23 16:20)
+**연구 질문**: VideoLM은 시간의 흐름을 학습하고, 그것에 근거해 답하는가? 그렇지 않다면 학습으로 그렇게 만들 수 있는가?
+- RQ1 측정: 답이 시간 구조에 의존하는가 (단일 forward 역재생 equivariance)
+- RQ2 위치: 시간 정보가 내부에 있는데 답에서 쓰이지 않는가 (knowing vs using)
+- RQ3 개입: 학습으로 사용하게 만들 수 있는가
+
+## A. 답이 시간에 의존하는지 측정 (RQ1)
+| 논문 | 요점 |
+|---|---|
+| Revealing Single Frame Bias (Lei et al., ACL 2023) | 많은 비디오-언어 과제가 한 프레임으로 풀림 |
+| TempCompass (2403.00476), Vinoground (2410.02763), TOMATO (2410.23266), TVBench/Lost in Time (2410.07752) | 시간 반사실 보기·쌍으로 정적 지름길 차단 |
+| **TimeBlind** (2602.00288) | 정적 내용이 같고 시간 구조만 다른 최소쌍, 보완 질문으로 정답이 뒤집힘. 최고 모델 48.2% vs 사람 98.2% |
+| VBenchComp (2505.14321) | 프레임 셔플 후에도 점수 유지 → 벤치마크가 시간 이해를 못 잰다 |
+| **What Does a Temporal Benchmark Score Measure?** (2607.12304) | reversal-drop, 픽셀 채널 vs RoPE 채널, 역재생 시 결정적 라벨 변환 정의(진단용) |
+| Seeing the Arrow of Time / AoTBench (2506.03340), AoT-PsyPhyBENCH (2510.26241) | 정·역방향 예측 KL, 모델들이 역재생에도 "forward" |
+| Time Blindness / SpookyBench (2505.24867) | 시간 패턴만으로 정보가 담긴 영상에서 실패 |
+| Low Frequency Trap (2608.06361) | 사건 계수: 최종 답 점수가 약한 시간 접근을 가린다(trace 기반 평가) |
+| Counterfactual Sensitivity Is Not Repairability (2608.15685) | 반사실 증거 파괴 시 답 flip률로 증거 의존 측정, 문항 수준 점수는 불안정 |
+| Gandhi et al. CVPR 2022 (2204.07190), Test of Time (2301.02074) | before/after 일관성, 시간 순서 정렬 |
+
+## B. 시간 정보는 있는데 쓰지 않는가 (RQ2)
+| 논문 | 요점 |
+|---|---|
+| **Before It Fades / TAI** (2610.01595, NeurIPS 2026) | 시간 정보가 중간층에서 생겼다가 출력 전에 사라짐. 역재생 hidden-state 차이 주입(학습 없음) |
+| **SPOD** (2611.04728, ACM MM 2026) | 시간 증거가 hidden state에 이미 있으나 억눌림(suppression). 단일 forward 부분공간 재조정. 역재생·셔플 실험은 없음 |
+| Map the Flow (2510.13251, ICLR 2026) | 프레임 간 상호작용(초중반) → 영상-언어 통합(중간) → 답(중후반) |
+| Tracing the Arrow of Time (2605.07568) | 시간 정보가 어디서 손실되는지, 인코더·projector 수정 |
+| CircuitProbe (2507.19420) | 시각적 시간 증거 흐름 추적 |
+
+## C. 학습으로 시간 사용을 강제 (RQ3)
+| 논문 | 방식 |
+|---|---|
+| **VT-Contrast** (2609.04110) | 비디오 토큰 표현 수준 InfoNCE (재현 대상) |
+| **CRPO** (2605.21988) | 반전·역재생 반사실 RL, 동적/정적 질문별 change/no-change 보상, 텍스트 LLM 라우터 |
+| ArrowRL (2506.03340) | 역재생 reward |
+| Video-R1 T-GRPO (2503.21776) | 정순 > 셔플 보상 |
+| TimeWarp (2510.03955), TEMPLE/TEMPO, VistaDPO (2504.13122), **CounterVid** (2601.04778) | 반사실·순서 교란 negative로 DPO, CounterVid는 시간 구조만 다른 영상을 생성 |
+| Temporal reasoning transfer from text (T3, ICLR 2025) | 텍스트 시간 추론을 비디오로 전이 |
+| Shuffle and Learn (Misra et al., ECCV 2016), Learning and Using the Arrow of Time (Wei et al., CVPR 2018), Seeing the Arrow of Time (Pickup et al., CVPR 2014), Odd-One-Out (Fernando et al., CVPR 2017), CORP (ICCV 2021) | 자기지도 시간 표현 학습의 고전 |
+
+## D. 추론 시 보정 (성능용, 연구 질문과는 구분)
+EventHallusion TCD (2409.16597), SEASON (2512.04643, 시간 균질화 negative와 토큰별 가중 대비, 셔플·역재생은 ablation에서 열세), Video Contrastive Decoding (OpenReview 2nIAtsUC27), TAI, SPOD.
+
+## E. 월드모델과의 연결
+| 논문 | 요점 |
+|---|---|
+| **The Flip Test** (2611.19822) | 미래가 달라지는 최소 차이 초기 프레임 쌍에 예측이 바뀌는가 → 11개 비디오 월드모델 모두 실패. **이름 충돌: 우리 방법은 REqD(Reversal-Equivariant Decoding)로 개명** |
+| MemoBench (2606.27537), WRBench/Persistent State Core (2606.20545), WorldExam (2608.02603), Mechanistic View on Video Generation as World Models (2601.17067), PhyWorldBench (2507.13428) | 월드모델이 상태와 동역학을 추적하는가 |
+| V-JEPA (Bardes et al. 2024), V-JEPA 2 (Assran et al. 2025), Intuitive physics from self-supervised video (Garrido et al. 2025), How Far is Video Generation from World Model (Kang et al. 2024), CLEVRER (Yi et al. ICLR 2020) | 예측 기반 표현과 물리·인과 이해 |
+
+## 우리 결과의 위치 (좁힌 질문 기준)
+- RQ1: 베이스 단일 forward 시간-홀수 σ 반응률 26.8% — TimeBlind·AoTBench와 같은 결론을 "답의 equivariance"라는 지표로 보임.
+- RQ2: RCD/REqD의 단일 forward 대비 이득 = "알지만 쓰지 않는 정보"의 정량화. Before It Fades·SPOD와 같은 현상을 **출력 수준·역재생 equivariance**로 측정.
+- RQ3 (새로움): 표현 수준 contrast(VT-Contrast λ=1)는 표현에 순서를 넣는 데 성공하지만(P 0.33→0.75) 사용은 줄인다(26.8%→18.2%) — "knowing을 늘려도 using은 늘지 않는다, 오히려 준다"는 학습 개입 결과는 위 문헌에 없다.
