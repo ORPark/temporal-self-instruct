@@ -174,6 +174,8 @@ def predict_flip(recs, sig, pert="rev", deb=False, soft=False):
         rv = lsm(r[f"s_{pert}"])
         n = len(o)
         s = sig.get(r["qid"])
+        if s is not None and s.get("valid") is False:
+            r["p"] = int(np.argmax(base)); continue      # no reliable sigma: original-only score
         if s is None:
             sigma = list(range(n)); P = None
         else:
@@ -185,4 +187,23 @@ def predict_flip(recs, sig, pert="rev", deb=False, soft=False):
         else:
             term = np.array([rv[sigma[y]] for y in range(n)])
         r["p"] = int(np.argmax(base + term))
+    return recs
+
+
+def predict_hybrid(recs, sig, pert="rev", alpha=1.0, deb=False):
+    """Flip test where sigma is a confident non-identity map; RCD (o + alpha (o - rv)) elsewhere.
+    Rationale: wrongly treating a time-odd question as time-even (averaging) cancels the order signal,
+    while wrongly subtracting only costs RCD-level noise."""
+    for r in recs:
+        o = lsm(r["s_orig"])
+        base = 0.5 * (o + lsm(r["s_optrev"])) if (deb and "s_optrev" in r) else o
+        rv = lsm(r[f"s_{pert}"])
+        n = len(o)
+        s = sig.get(r["qid"])
+        if s is not None and s.get("valid", True) and s["sigma"] is not None and len(s["sigma"]) == n \
+                and s["sigma"] != list(range(n)):
+            sc = base + np.array([rv[s["sigma"][y]] for y in range(n)])
+        else:
+            sc = base + alpha * (o - rv)
+        r["p"] = int(np.argmax(sc))
     return recs
