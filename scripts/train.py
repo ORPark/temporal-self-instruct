@@ -120,6 +120,7 @@ def main():
     ap.add_argument("--tsi_lam", type=float, default=0.0, help="Temporal Self-Instruct auxiliary order-QA weight")
     ap.add_argument("--tsi_frac", type=float, default=0.5)
     ap.add_argument("--tsi_path", default="outputs/tsi/half_captions.jsonl")
+    ap.add_argument("--tsi_rev_prob", type=float, default=0.5, help="share of TSI samples shown with the video reversed (label flipped)")
     ap.add_argument("--steps", type=int, default=150)
     ap.add_argument("--accum", type=int, default=8)
     ap.add_argument("--lr", type=float, default=1e-4)
@@ -280,7 +281,7 @@ def main():
                 # known by construction. With the video reversed (slot order) the label flips.
                 c1, c2 = tsi[vid]
                 lo = lambda t: t[0].lower() + t[1:] if t else t
-                rev = rng.random() < 0.5
+                rev = rng.random() < a.tsi_rev_prob
                 order = list(range(T))[::-1] if rev else list(range(T))
                 early, late = (c2, c1) if rev else (c1, c2)
                 if rng.random() < 0.5:
