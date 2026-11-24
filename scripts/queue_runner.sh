@@ -12,5 +12,6 @@ while true; do
   name=${line%% *}; cmd=${line#* }
   echo "$(date +%H:%M) START $name" >> logs/queue.log
   bash -c "$cmd" > logs/job_$name.log 2>&1
-  echo "$(date +%H:%M) DONE $name rc=$?" >> logs/queue.log
+  rc=$?  # capture before any other command: "$(date ...)" inside the echo would reset $? to 0
+  echo "$(date +%H:%M) DONE $name rc=$rc" >> logs/queue.log
 done
