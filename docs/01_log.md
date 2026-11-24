@@ -405,3 +405,14 @@ swap − tsi_norev: macro −3.80 [−4.94, −2.66], σ 반응 −11.3pt. swap 
 - `scripts/judge_comp.py`: 처리군과 같은 seed 기준군을 비교한다. 홀수 σ 반응(전체, 움직임 부분집합, 차원별), 짝수 유지율, macro를 paired bootstrap으로 보고, NExT-QA dev는 `--dev`로 비교한다. v1·v2 둘 다 출력하며, 판정은 사전 등록 기준(움직임 σ ≥ 기준 +5pt, macro ≥ 기준, dev ≥ 기준 −1pt, 2 seed 모두 통과)에 v2를 쓴다.
 - 기존 run으로 검증한 결과(v2, 움직임 σ 반응): tsi_norev − lm = +2.29 [+0.18, +4.40] (n=1136), tsi_s2 − lm_s2 = +6.43 [+4.31, +8.71]. 전체 홀수 σ는 v1 기준으로 이전 로그와 같다(lm 27.4, tsi_s2 − lm_s2 +8.60). 기준선 TempCompass direction σ 반응은 12~13%로 낮다. TSI만으로도 움직임 σ가 일부 오르므로 comp는 그 위에서 +5pt를 더 넘겨야 한다.
 - `extract_aux_curves.py`: run 하나에 aux 키 여러 개(comp: motion, tsi)를 지원하도록 고치고 tsi_norev_s2, comp, comp_s2를 추가했다.
+
+## H6 — frame_hist VT-Contrast λ=1 (2026-11-24 18:29)
+frame_hist는 마지막 slot을 고정하고, 이력에서 slot 순열과 slot 내부 반전을 함께 쓰는 negative 풀이다. history-only와의 차이는 slot 내부 순서 대조 하나뿐이다.
+| | 단일 forward macro (vs LM-only) | 홀수 σ 반응 v1 (v2) | 짝수 유지 | TC direction | 학습 중 contrast 손실 |
+|---|---|---|---|---|---|
+| LM-only | 45.77 | 27.4% (29.7%) | 88.3% | 55.19 | — |
+| history-only λ=1 | 44.49 (−1.28 [−1.9,−0.7]) | 22.6% (25.1%) | 89.6% | 54.58 | 1.612 고정, con_acc 0.015 |
+| frame_hist λ=1 | 44.41 (−1.35 [−2.0,−0.7]) | 22.3% (24.8%) | 89.4% | 54.50 | 1.607 고정(우연 ln5=1.609), con_acc 0.30 (우연 0.2) |
+- frame_hist − history-only: macro −0.07 [−0.46,+0.30], 홀수 σ −0.29 [−1.38,+0.81], 움직임 σ(v2) +0.62 [−0.88,+2.11]. 모두 0을 포함한다.
+- **H6 미지지**: slot 내부 순서 대조를 더해도 direction 문항(H6이 예측한 역재생 유형)이 좋아지지 않는다(54.50 vs 54.58). contrast도 거의 배우지 못한다(s_pos 0.9991 < s_negmax 0.9993).
+- negative 설계 세 가지(hard / history / frame_hist)가 모두 LM-only보다 시간 사용을 낮춘다(18.2 / 22.6 / 22.3%). 표현 수준 contrast로는 using을 올리지 못한다는 결론이 더 단단해졌다.
