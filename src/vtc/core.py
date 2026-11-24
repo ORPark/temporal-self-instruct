@@ -28,6 +28,7 @@ MODEL_NAME = os.environ.get("VTC_MODEL", "Qwen/Qwen3.5-2B")
 MODEL_TAG = MODEL_NAME.split("/")[-1]
 DTYPE = {"fp16": torch.float16, "bf16": torch.bfloat16, "fp32": torch.float32}[os.environ.get("VTC_DTYPE", "fp16")]
 ATTN = os.environ.get("VTC_ATTN", "sdpa")
+DEVICE = os.environ.get("VTC_DEVICE", "cuda")
 
 
 def sample_idx(n, N):
@@ -77,10 +78,11 @@ def expand_cache(cache, B):
 
 
 class VTModel:
-    def __init__(self, name=None, dtype=None, device="cuda", vision_on_gpu=True, llm_on_gpu=True):
+    def __init__(self, name=None, dtype=None, device=None, vision_on_gpu=True, llm_on_gpu=True):
         from transformers import AutoProcessor, AutoModelForImageTextToText
         name = name or MODEL_NAME
         dtype = dtype or DTYPE
+        device = device or DEVICE
         self.name, self.dtype, self.device = name, dtype, device
         self.tag = name.split("/")[-1]
         self.proc = AutoProcessor.from_pretrained(name)

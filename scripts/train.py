@@ -14,6 +14,7 @@ import torch.nn.functional as F
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
 from vtc.core import VTModel, load_feats, Capture, last_slot_positions, MODEL_TAG, DTYPE
+from vtc.motion_qa import motion_qa, valid_label
 
 TEMPORAL_KW = ("before", "after", "first", "then", "end of", "beginning", "start", "begin", "finally", "last",
                "while", "when", "during", "next", "later", "earlier", "previous", "afterwards", "until", "once")
@@ -121,6 +122,8 @@ def main():
     ap.add_argument("--tsi_frac", type=float, default=0.5)
     ap.add_argument("--tsi_path", default="outputs/tsi/half_captions.jsonl")
     ap.add_argument("--tsi_rev_prob", type=float, default=0.5, help="share of TSI samples shown with the video reversed (label flipped)")
+    ap.add_argument("--motion_path", default=None, help="jsonl {vid, subject, dirs}: motion QA replaces event QA for TSI aux samples")
+    ap.add_argument("--motion_share", type=float, default=0.5, help="P(motion QA | TSI aux sample on a labelled video)")
     ap.add_argument("--swap_lam", type=float, default=0.0, help="caption-free half-swap ordering control weight")
     ap.add_argument("--swap_frac", type=float, default=0.5)
     ap.add_argument("--gc", type=int, default=1, help="gradient checkpointing")
@@ -169,6 +172,18 @@ def main():
             if w1 and w2 and len(w1 & w2) / len(w1 | w2) < 0.6:
                 tsi[x["vid"]] = (x["c1"].strip().rstrip("."), x["c2"].strip().rstrip("."))
         print(f"TSI videos with distinct half captions: {len(tsi)}", flush=True)
+    motion = {}
+    if a.motion_path:
+        n_all = n_bad = 0
+        for l in open(a.motion_path, encoding="utf-8"):
+            x = json.loads(l); n_all += 1
+            d = [s.lower() for s in x["dirs"]]
+            if valid_label(d) and x.get("subject"):
+                motion[x["vid"]] = (x["subject"], d)
+            else:
+                n_bad += 1
+        print(f"motion labels: {len(motion)} usable / {n_all} (dropped {n_bad} invalid or sigma-symmetric); "
+              f"overlap with TSI videos: {len(set(motion) & set(tsi))}", flush=True)
     need = a.steps * a.accum
     print(f"train rows {len(rows)}; using {need} samples ({need/len(rows):.2f} epochs)", flush=True)
     pm.train()
@@ -280,7 +295,21 @@ def main():
                 sd = (qd * (torch.log(qd + 1e-12) - F.log_softmax(logits, -1))).sum(-1).mean()
                 loss = loss + a.sd_lam * sd
                 rec.update(sd=sd.item())
-            if a.tsi_lam > 0 and vid in tsi and rng.random() < a.tsi_frac:
+            # Same short-circuit order as before: without --motion_path the rng stream is unchanged.
+            aux_tsi = a.tsi_lam > 0 and vid in tsi and rng.random() < a.tsi_frac
+            use_motion = aux_tsi and bool(motion) and vid in motion and rng.random() < a.motion_share
+            if use_motion:
+                # Compositional distillation: motion QA from the model's own composed direction labels
+                # replaces the event-order QA for this aux sample (same aux budget). Original order only.
+                subj, dirs = motion[vid]
+                mq, mans = motion_qa(subj, dirs, rng)
+                bm = m.build(enc, mq, order=list(range(T)), answer=mans)
+                ids_m = bm["input_ids"]; plm = bm["prompt_len"]
+                hm = fwd([ids_m], [bm["feats"]], [list(bm["grid"])])
+                ml = F.cross_entropy((hm[0, plm - 1:len(ids_m) - 1] @ W.T).float(), torch.tensor(ids_m[plm:], device=dev))
+                loss = loss + a.tsi_lam * ml
+                rec.update(motion=ml.item())
+            elif aux_tsi:
                 # Temporal Self-Instruct: order QA built from the model's own half captions; the label is
                 # known by construction. With the video reversed (slot order) the label flips.
                 c1, c2 = tsi[vid]
