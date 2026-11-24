@@ -9,7 +9,13 @@ R(text): time reversal of a description.
     Time-even words (speed, counts, colors, object identity) are deliberately absent.
 sigma[j] = k if norm(R(opt_j)) == norm(opt_k); identity if R leaves opt_j unchanged.
 If some option has no image among the options, the question is marked invalid (decoder falls back to
-the original-only score). Yes/no: sigma = swap if R changes the question text, else identity."""
+the original-only score). Yes/no: sigma = swap if R changes the question text, else identity.
+
+v2 (2026-11-24): norm() also canonicalises counter-clockwise / counter clockwise / anti-clockwise /
+anticlockwise to "counterclockwise". v1 left the hyphenated spelling as two words, so every option set
+mixing "Clockwise" and "Counter-clockwise" (all of TOMATO rotation) had no match and was marked invalid.
+v1 (outputs/sigma/rules.jsonl) is kept frozen for every number logged before 2026-11-24; v2 is
+outputs/sigma/rules_v2.jsonl."""
 import json, os, re, sys
 
 PAIRS = [
@@ -64,17 +70,23 @@ def reverse_text(t):
     return _swap_words(s)
 
 
-def norm(t):
-    t = re.sub(r"[^a-z0-9 ]", " ", t.lower())
+_CCW_RE = re.compile(r"\b(?:counter|anti)[- ]?clockwise\b")
+
+
+def norm(t, v=1):
+    t = t.lower()
+    if v >= 2:
+        t = _CCW_RE.sub("counterclockwise", t)
+    t = re.sub(r"[^a-z0-9 ]", " ", t)
     return " ".join(w for w in t.split() if w not in {"the", "a", "an"})
 
 
-def sigma_for_options(opts):
+def sigma_for_options(opts, v=1):
     n = len(opts)
-    N = [norm(o) for o in opts]
+    N = [norm(o, v) for o in opts]
     sig = []
     for j, o in enumerate(opts):
-        r = norm(reverse_text(o))
+        r = norm(reverse_text(o), v)
         if r == N[j]:
             sig.append(j); continue
         hits = [k for k in range(n) if N[k] == r]
@@ -84,7 +96,7 @@ def sigma_for_options(opts):
     return sig if sorted(sig) == list(range(n)) else None
 
 
-def build(benches=("tempcompass", "vinoground", "tomato", "nextqa_dev"), two_opt=False):
+def build(benches=("tempcompass", "vinoground", "tomato", "nextqa_dev"), two_opt=False, v=1):
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     from vtc.benchmarks import LOADERS, _OPT_RE
     out = []
@@ -93,20 +105,21 @@ def build(benches=("tempcompass", "vinoground", "tomato", "nextqa_dev"), two_opt
             q = it["question"]
             if it["sub"] == "yn":
                 stem = q.split("\n")[0]
-                odd = norm(reverse_text(stem)) != norm(stem)
+                odd = norm(reverse_text(stem), v) != norm(stem, v)
                 out.append({"qid": it["qid"], "kind": "yn", "sigma": [1, 0] if odd else [0, 1], "valid": True})
                 continue
             opts = [m.group(2) for m in _OPT_RE.finditer(q)]
-            sig = sigma_for_options(opts) if len(opts) >= 2 else None
-            if sig is None and two_opt and len(opts) == 2 and all(norm(reverse_text(o)) != norm(o) for o in opts):
+            sig = sigma_for_options(opts, v) if len(opts) >= 2 else None
+            if sig is None and two_opt and len(opts) == 2 and all(norm(reverse_text(o), v) != norm(o, v) for o in opts):
                 sig = [1, 0]   # both options are time-odd and each other's only candidate image
             out.append({"qid": it["qid"], "kind": "mc", "sigma": sig, "valid": sig is not None})
     return out
 
 
 if __name__ == "__main__":
+    # usage: sigma_rules.py [out_path] [two_opt] [v2]
     path = sys.argv[1] if len(sys.argv) > 1 else "outputs/sigma/rules.jsonl"
-    rows = build(two_opt=len(sys.argv) > 2 and sys.argv[2] == "two_opt")
+    rows = build(two_opt="two_opt" in sys.argv[2:], v=2 if "v2" in sys.argv[2:] else 1)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8") as f:
         for r in rows:

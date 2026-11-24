@@ -395,3 +395,13 @@ swap − tsi_norev: macro −3.80 [−4.94, −2.66], σ 반응 −11.3pt. swap 
 - **H2b 약하게 지지**: 방향은 맞지만(σ 반응 +3.3, 시간 하위셋 +0.9) 정확도 변화 없음. 학습 중 원본−역재생 정답 log-prob 차이가 끝까지 0 근처.
 - 같은 역재생 대조라도 정답이 시간에 의존하지 않는 질문에 걸면 배울 것이 없다. 시간 위치로 정답이 정해지는 질문을 만드는 TSI가 σ 반응 기준 약 3배 효과.
 - 큐: 사용자 결정이 없어 frame_hist가 자동 시작(15:02).
+
+### 큐 결정 (2026-11-24 16:05, 통합 설계 문서 §9-8·§9-1 사용자 결정, office-ff 경유)
+큐는 현재 순서대로 끝까지: frame_hist → vino_dnv → eval16_base. 통합 논문 기준 프레임 수 = 8장, 16장 결과는 보조 자료.
+
+### σ 규칙 v2와 4단계 판정 스크립트 (2026-11-24)
+- **v1 σ 버그**: TOMATO rotation 286문항이 전부 invalid였다. 원인은 정규화에서 "Counter-clockwise"가 "counter clockwise" 두 단어로 남고, 반전 결과는 "counterclockwise"가 되어 서로 일치하지 않은 것. 4단계 판정 기준의 움직임 문항(TOMATO direction·rotation, TempCompass direction) 중 rotation이 v1에서는 측정되지 않는다.
+- **v2** (`sigma_rules.py ... v2` → outputs/sigma/rules_v2.jsonl): counter-/anti-clockwise 표기를 하나로 합쳤다. v1과 달라진 문항은 TOMATO rotation 286개와 TempCompass direction 18개뿐이고, 모두 invalid에서 홀수로 바뀌었다(예: CW↔CCW throughout 교환, "CW then CCW"는 고정점). v1 파일은 그대로 재현된다(byte 동일). 이전 로그의 σ 수치는 모두 v1 기준.
+- `scripts/judge_comp.py`: 처리군과 같은 seed 기준군을 비교한다. 홀수 σ 반응(전체, 움직임 부분집합, 차원별), 짝수 유지율, macro를 paired bootstrap으로 보고, NExT-QA dev는 `--dev`로 비교한다. v1·v2 둘 다 출력하며, 판정은 사전 등록 기준(움직임 σ ≥ 기준 +5pt, macro ≥ 기준, dev ≥ 기준 −1pt, 2 seed 모두 통과)에 v2를 쓴다.
+- 기존 run으로 검증한 결과(v2, 움직임 σ 반응): tsi_norev − lm = +2.29 [+0.18, +4.40] (n=1136), tsi_s2 − lm_s2 = +6.43 [+4.31, +8.71]. 전체 홀수 σ는 v1 기준으로 이전 로그와 같다(lm 27.4, tsi_s2 − lm_s2 +8.60). 기준선 TempCompass direction σ 반응은 12~13%로 낮다. TSI만으로도 움직임 σ가 일부 오르므로 comp는 그 위에서 +5pt를 더 넘겨야 한다.
+- `extract_aux_curves.py`: run 하나에 aux 키 여러 개(comp: motion, tsi)를 지원하도록 고치고 tsi_norev_s2, comp, comp_s2를 추가했다.
