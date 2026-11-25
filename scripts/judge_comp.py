@@ -5,7 +5,8 @@ Per --pair TREAT:BASE (eval dirs under outputs/eval):
     motion subset {TOMATO direction, TOMATO rotation, TempCompass direction}; paired item bootstrap CI.
   - time-even stay rate on the same subsets (to catch a model that just flips everything).
   - headline macro (orig decoding), paired bootstrap CI (Vinoground resampled by pair).
-Per --dev TREAT:BASE: NExT-QA dev accuracy difference, paired item bootstrap CI.
+Per --dev TREAT:BASE: NExT-QA dev accuracy difference, paired item bootstrap CI. nextqa_dev is disjoint
+from seed 1234's training videos only; for runs trained with another seed pass --dev_exclude_seeds <seed>.
 
 Pre-registered criteria (office-ff, design doc section 7, stage 4), checked per pair on point estimates:
   motion sigma response >= BASE + 5pt ; macro >= BASE ; dev >= BASE - 1pt. Two seeds must both pass.
@@ -56,10 +57,20 @@ def paired_rate(hA, hB, kind, subset=None, n=2000, seed=0):
             "ci": [float(np.percentile(boot, 2.5)), float(np.percentile(boot, 97.5))]}
 
 
-def acc_diff(dA, dB, n=2000, seed=0):
+def train_videos(seeds, n_train=1200):
+    """Videos in the first n_train training rows for each seed. nextqa_dev excludes only seed 1234's
+    videos, so runs trained with another seed have seen part of dev (seed 2: 290 of 490 dev videos)."""
+    if not seeds:
+        return set()
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__))))
+    from train import load_nextqa
+    return {v for sd in seeds for v, _, _ in load_nextqa(sd)[:n_train]}
+
+
+def acc_diff(dA, dB, n=2000, seed=0, exclude=frozenset()):
     A = {r["qid"]: r for r in predict(load_run(dA, benches=("nextqa_dev",)))}
     B = {r["qid"]: r for r in predict(load_run(dB, benches=("nextqa_dev",)))}
-    q = [k for k in A if k in B]
+    q = [k for k in A if k in B and A[k]["vid"] not in exclude]
     a = np.array([A[k]["p"] == A[k]["gold"] for k in q], float); b = np.array([B[k]["p"] == B[k]["gold"] for k in q], float)
     d = b - a
     idx = np.random.default_rng(seed).integers(0, len(q), size=(n, len(q)))
@@ -75,6 +86,7 @@ def fmt(x):
 ap = argparse.ArgumentParser()
 ap.add_argument("--pair", action="append", default=[], help="TREAT:BASE eval dir names")
 ap.add_argument("--dev", action="append", default=[], help="TREAT:BASE NExT-QA dev eval dir names")
+ap.add_argument("--dev_exclude_seeds", default="", help="comma list of training seeds whose first 1200 training videos are dropped from dev (e.g. 2 for seed-2 runs)")
 ap.add_argument("--out", default="outputs/judge/stage4.json")
 a = ap.parse_args()
 sigs = {k: load_sigma(p) for k, p in SIGMAS.items()}
@@ -111,7 +123,9 @@ for pr in a.dev:
     dT, dB = os.path.join(EVAL, t), os.path.join(EVAL, b)
     if not load_run(dT, benches=("nextqa_dev",)) or not load_run(dB, benches=("nextqa_dev",)):
         print(f"[dev {pr}] missing eval output"); continue
-    x = acc_diff(dB, dT)
+    excl = train_videos([int(z) for z in a.dev_exclude_seeds.split(",") if z.strip()])
+    x = acc_diff(dB, dT, exclude=excl)
+    x["excluded_train_seeds"] = a.dev_exclude_seeds
     x["criterion_ge_base_minus1"] = bool(x["diff"] >= -1.0)
     res["dev"][pr] = x
     print(f"== dev {t} vs {b}: {fmt(x)}  criterion(>= -1pt): {x['criterion_ge_base_minus1']}")
