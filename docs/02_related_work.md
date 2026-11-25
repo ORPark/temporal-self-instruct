@@ -145,3 +145,11 @@ TSI = 같은 소형 VideoLM이 자연 영상의 앞/뒤 절반을 각각 묘사 
 2. 이어 붙인 서로 다른 클립 순서 QA (Seq2Time/VECTOR식)
 3. CRPO식 change/no-change RL (2B·6GB에서 RL은 비용 문제)
 4. 역재생 반전 제거 ablation → 큐에 있음 (P8)
+
+# 추가 점검 (2026-11-25, office-ff 제보, 원문 확인)
+원문 확인 범위: arXiv 초록 페이지와 HTML 본문(ORDO는 앞부분 약 40%만 원문 그대로 읽음).
+
+| 연구 | 확인한 내용 | 우리와의 관계 |
+|---|---|---|
+| **ORDO** (arXiv 2611.28097, 2026-11-17, Luan 외 9명) "Fine-Grained Motion Understanding in Video LLMs via Order-Dependent Supervision" | 합성 클립 4,000개를 쓴다. 여섯 가지 움직임 기본형으로 만든 절차적 커리큘럼이고, time-reversal pairing·같은 공간 범위·균일한 구간 분포를 맞췄다. LLM에 LoRA를 붙여 답 수준 목표로 학습하고, 실제 영상 2,140개(Video-MME, LVBench)로 자기증류 replay를 한다. 레시피는 500 step × 8 clip, lr 1e-4, LoRA r16(α=32)이고, attention·linear-attention·MLP 전부에 붙이며 비전은 고정한다. Table 1, Qwen3.5-9B, 3 seed: TOMATO +21.7±0.7, TVBench +5.6, MotionBench −2.3, TempCompass +5.6, 네 벤치마크 평균 +7.6, TOMATO 제외 평균 +3.0. 프레임을 섞어 같은 학습을 한 대조는 평균 +0.8이다. Qwen3-VL-8B TOMATO +13.8, Molmo2-8B +17.3, Qwen3.5-4B +19.4(1 seed). | **막 3의 움직임 학습과 가장 많이 겹친다.** 시간 반전 짝 지도로 움직임 성능을 올리는 방법 기여는 ORDO가 이미 했고, 훨씬 크다(우리 comp_v2 − tsi_norev는 TOMATO direction σ +4.7, 정답률로는 작다). 이득은 TOMATO에 집중되고 TOMATO를 빼면 +3.0이다. ORDO는 정답률을 보고, 우리는 단일 forward의 시간 반전 반응(σ)과 같은 예산 안의 통제 비교(표현 대비 vs TSI 이중 해리, 라벨 품질 효과)를 본다. 방법 새로움은 주장하지 않고, 측정과 진단을 기여로 둔다. |
+| **T3** (arXiv 2410.06166, 2024-10-08, Lei Li 외 9명) "Temporal Reasoning Transfer from Text to Video" | 초록: Video LLM 시간 추론의 핵심 병목은 기반 LLM이 시간 개념을 어려워하는 데서 나온다(텍스트 시간 QA 성능이 낮음). 비디오 표현에는 작은 probe가 완벽히 맞힐 만큼 정보가 있다. 이미지-텍스트 데이터로 텍스트 시간 추론 과제를 합성해 학습하면, 비디오 없이 LongVA-7B TempCompass가 +5.3 오른다. (학회 표기는 초록 페이지에 없다. 기존 표의 "ICLR 2025"는 별도 확인이 필요하다.) | "지각은 되는데 잇지 못한다"(통합 논문)의 가장 가까운 선례다. T3는 병목을 LLM의 시간 개념에서 찾는다. 우리는 같은 모델이 부분(구간·장면)은 맞히고 조합만 못 한다는 것을 단일 forward와 분해 비교로 직접 보인다(H14 DnV, KTH 합성 80.5 vs 직접 71.2). "프레임 캡션을 글로 주면 순서 문제를 푼다"는 초록에서 확인되지 않는다. |
