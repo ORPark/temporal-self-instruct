@@ -30,6 +30,16 @@ def subject_np(subject):
     return "the " + s
 
 
+def yn_question(sb, dirs):
+    return f"Does {sb} move {dir_phrase(dirs)} in this video?" + NL + "Answer yes or no."
+
+
+def mc_question(sb, oa, ob):
+    """oa / ob: option texts (already capitalised direction phrases)."""
+    return (f"In which direction does {sb} move in this video?" + NL + f"A. {oa}" + NL + f"B. {ob}" + NL
+            + "Answer with the option's letter from the given choices directly.")
+
+
 def motion_qa(subject, dirs, rng):
     """Returns (question, answer). Consumes 2 rng draws."""
     true, alt = list(dirs), sigma_dirs(dirs)
@@ -37,12 +47,9 @@ def motion_qa(subject, dirs, rng):
     if rng.random() < 0.5:
         ask_true = rng.random() < 0.5
         d = true if ask_true else alt
-        return (f"Does {sb} move {dir_phrase(d)} in this video?" + NL + "Answer yes or no.",
-                "yes" if ask_true else "no")
+        return yn_question(sb, d), ("yes" if ask_true else "no")
     first_is_true = rng.random() < 0.5
     oa, ob = dir_phrase(true, True), dir_phrase(alt, True)
     if not first_is_true:
         oa, ob = ob, oa
-    q = (f"In which direction does {sb} move in this video?" + NL + f"A. {oa}" + NL + f"B. {ob}" + NL
-         + "Answer with the option's letter from the given choices directly.")
-    return q, ("A" if first_is_true else "B")
+    return mc_question(sb, oa, ob), ("A" if first_is_true else "B")
