@@ -14,6 +14,7 @@ RUNS = {  # run dir -> list of (aux key, answer strings used by that task)
     "tsi_norev_s2": [("tsi", ["yes", "no", "A", "B"])],
     "comp": [("motion", ["yes", "no", "A", "B"]), ("tsi", ["yes", "no", "A", "B"])],
     "comp_s2": [("motion", ["yes", "no", "A", "B"]), ("tsi", ["yes", "no", "A", "B"])],
+    "comp_clean": [("motion", ["yes", "no", "A", "B"]), ("tsi", ["yes", "no", "A", "B"])],
     "swap": [("swap", ["yes", "no"])],
     "aot": [("aot", ["forward", "reverse"])],
 }
