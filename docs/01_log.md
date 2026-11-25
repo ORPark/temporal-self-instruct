@@ -543,3 +543,14 @@ seed 2는 보조 표본이 적다(event QA 305, seed 1234는 446).
   - **주의(20:40 추가, 결과 전)**: 이 비교는 base 대비라 NExT-QA LoRA 미세조정 자체의 효과와 섞여 있다. 주장 기준은 같은 seed의 tsi_norev − lm으로 바꾼다(두 seed 모두에서 KTH 또는 TOMATO의 CI > 0, office-ff 설계 문서와 같음). lm / lm_s2의 MoDirect는 큐에 있다(u_direct_mr_lm, u_direct_mr_lm_s2).
 - seed 사이 변동이 크다: KTH에서 tsi_norev_s2 − tsi_norev = +8.01 [+6.23,+9.79]이다. KTH의 변동은 거의 left 정확도(55 → 71)에서 나온다. base가 "right" 쪽으로 치우쳐 있어서, 이 편향이 얼마나 풀리느냐가 seed마다 크게 다르다.
 - 해석 주의: comp_v2(seed 1234) − tsi_norev(seed 1234) = KTH +11.35였지만, 이 크기는 TSI 자체의 seed 간 차이(+8.0)와 비슷하다. comp_v2의 MoDirect 이득은 comp_v2_s2 − tsi_norev_s2(같은 seed)로 다시 봐야 한다.
+
+## 4b 최종 판정 — comp_v2 seed 2 (2026-11-25 22:47)
+`judge_comp.py --pair comp_v2_s2:tsi_norev_s2 --pair comp_v2_s2:lm_s2`(outputs/judge/stage4b_comp_v2_s2.json). seed 2는 보조 표본이 305개(motion 115)이고 seed 1234는 446개(motion 171)였다.
+| comp_v2 − 같은 seed tsi_norev | macro | 움직임 σ v2 | TC direction | TOMATO direction | TOMATO rotation | 홀수 σ 전체 v2 | 짝수 유지 |
+|---|---|---|---|---|---|---|---|
+| seed 1234 | +0.17 [−0.58,+0.96] | **+5.46** [+3.25,+7.66] | +5.12 | +4.72 | +6.64 | +2.82 | −0.54 |
+| seed 2 | −0.01 [−0.66,+0.60] | **+1.50** [−0.44,+3.52] | +0.14 | +3.94 | +3.85 | +0.37 | +0.13 |
+- **4b 최종: 미달**이다. seed 2가 움직임 σ(+1.50, 기준 +5)와 macro(−0.01, 기준 ≥ 0) 둘 다 미달이고, 기준은 "2 seed 모두 통과"다. dev_comp_v2_s2는 판정에 영향이 없다.
+- 결과 전에 기록한 원인 후보(office-ff 설계 문서 2dc29a5): seed 2는 motion QA 노출이 33% 적었다(115 vs 171).
+- 방향은 두 seed 모두 양수다(움직임 σ +5.46 / +1.50, TOMATO rotation +6.64 / +3.85, TOMATO direction +4.72 / +3.94). 다만 seed 1234의 가장 깨끗한 근거였던 TC direction(+5.12)이 seed 2에서는 +0.14로 재현되지 않는다. 고친 움직임 라벨의 효과는 "작고 seed에 민감하다"로 정리된다.
+- 막 3의 결론: 같은 예산에서 시간 사용을 확실히 올리는 것은 사건 순서 지도(TSI, 두 seed 모두 macro +3, 홀수 σ +7~9)다. 움직임 라벨을 더하는 것은 기준을 넘는 추가 이득이 재현되지 않는다.
