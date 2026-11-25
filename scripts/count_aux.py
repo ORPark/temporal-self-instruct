@@ -4,6 +4,10 @@ stream offline (no model, no GPU). Valid for runs whose only rng consumers are t
 Consistency check: for every logged window in log.jsonl, the replay must have >= 1 motion (tsi) sample
 exactly when the window logged a "motion" ("tsi") key.
 
+Also prints the sample-weighted decision-token loss per training phase (steps 1-50 / 51-100 / 101-150):
+window mean x answer tokens (3 = "<answer><|im_end|>" + newline), weighted by the replayed sample count.
+Chance for the binary decision is ln 2 = 0.693.
+
 usage: count_aux.py outputs/train/comp [outputs/train/comp_clean ...]"""
 import importlib.util, json, os, random, re, sys
 
@@ -71,6 +75,28 @@ def check(run, a, per_step):
     return f"{len(logs)} logged windows, {bad} presence mismatches"
 
 
+def phases(run, per_step, k_tokens=3, bounds=((1, 50), (51, 100), (101, 150))):
+    p = os.path.join(run, "log.jsonl")
+    if not os.path.exists(p):
+        return []
+    logs = [json.loads(l) for l in open(p, encoding="utf-8")]
+    out, prev, wins = [], 0, []
+    for r in logs:
+        s = r["step"]; wins.append((s, r, per_step[prev:s])); prev = s
+    for key in ("motion", "tsi"):
+        cells = []
+        for lo, hi in bounds:
+            num = den = 0
+            for s, r, win in wins:
+                n = sum(c[key] for c in win)
+                if key in r and n and lo <= s <= hi:
+                    num += r[key] * k_tokens * n; den += n
+            cells.append(f"{num / den:.3f} (n={den})" if den else "-")
+        if any(c != "-" for c in cells):
+            out.append(f"  {key:6s} decision loss " + " | ".join(f"{lo}-{hi}: {c}" for (lo, hi), c in zip(bounds, cells)) + "  (chance 0.693)")
+    return out
+
+
 for run in sys.argv[1:]:
     a, tsi, motion, per_step = replay(run)
     nm = sum(c["motion"] for c in per_step); nt = sum(c["tsi"] for c in per_step)
@@ -78,3 +104,5 @@ for run in sys.argv[1:]:
     print(f"{run}: samples {n} | motion QA {nm} | TSI event QA {nt} | aux total {nm + nt} | "
           f"labels {len(motion)}, overlap with TSI {len(motion & tsi)} | steps with motion {sum(c['motion'] > 0 for c in per_step)}/{a['steps']}"
           f" | check: {check(run, a, per_step)}")
+    for line in phases(run, per_step):
+        print(line)
