@@ -540,5 +540,6 @@ seed 2는 보조 표본이 적다(event QA 305, seed 1234는 446).
 | tsi_norev_s2 | **85.65** | 71.1 / 100.0 | **40.94** |
 | comp_v2 (seed 1234) | 88.99 | 78.7 / 99.1 | 39.21 |
 - **TSI만으로 오르는 MoDirect 이득이 재현된다**: tsi_norev_s2 − base는 KTH +14.46 [+12.01,+17.02], TOMATO +9.43 [+5.71,+13.15]이다(seed 1234는 +6.45 / +6.45).
+  - **주의(20:40 추가, 결과 전)**: 이 비교는 base 대비라 NExT-QA LoRA 미세조정 자체의 효과와 섞여 있다. 주장 기준은 같은 seed의 tsi_norev − lm으로 바꾼다(두 seed 모두에서 KTH 또는 TOMATO의 CI > 0, office-ff 설계 문서와 같음). lm / lm_s2의 MoDirect는 큐에 있다(u_direct_mr_lm, u_direct_mr_lm_s2).
 - seed 사이 변동이 크다: KTH에서 tsi_norev_s2 − tsi_norev = +8.01 [+6.23,+9.79]이다. KTH의 변동은 거의 left 정확도(55 → 71)에서 나온다. base가 "right" 쪽으로 치우쳐 있어서, 이 편향이 얼마나 풀리느냐가 seed마다 크게 다르다.
 - 해석 주의: comp_v2(seed 1234) − tsi_norev(seed 1234) = KTH +11.35였지만, 이 크기는 TSI 자체의 seed 간 차이(+8.0)와 비슷하다. comp_v2의 MoDirect 이득은 comp_v2_s2 − tsi_norev_s2(같은 seed)로 다시 봐야 한다.
