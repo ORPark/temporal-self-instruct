@@ -577,3 +577,17 @@ v2 라벨 289개(학습 영상 227 / held-out 62), 같은 seed 비교, paired bo
 - 이 표의 정확도는 엄격 비교(ll_true > ll_sigma)다. 판정 스크립트 judge_motion_qa.py(office-ff)는 동점을 0.5로 세므로 seed 2 MC 전체가 +3.63 [−1.04,+7.96]이다(동점은 comp_v2_s2 1개, tsi_norev_s2 2개). 기록은 judge_motion_qa 값을 따른다.
 - seed 2에서는 MC와 YN 모두 CI가 0을 포함한다. 방향은 양수로 같지만 크기가 작다(motion 노출 115 vs 171).
 - 정리: 고친 라벨로 학습하면 라벨 방향열과 σ를 가르는 능력이 조금 생기지만(두 seed 모두 점추정 양수), 두 seed에서 모두 확실하지는 않고 held-out에서는 구분되지 않는다. 벤치마크(4b 미달)와 MoDirect TOMATO(효과 없음) 결과와 일관된다.
+
+## TSI → MoDirect 움직임 방향: LM-only 대비 판정 (2026-11-26 00:00)
+주장 기준(결과 전 20:40 고정): 같은 seed의 tsi_norev − lm에서 두 seed 모두 KTH 또는 TOMATO의 CI가 0보다 커야 한다. 문항 단위 paired bootstrap 4,000회.
+| | KTH | TOMATO 방향 |
+|---|---|---|
+| base / lm / lm_s2 | 71.19 / 72.19 / 77.53 | 31.51 / 35.24 / 37.47 |
+| tsi_norev / tsi_norev_s2 | 77.64 / 85.65 | 37.97 / 40.94 |
+| **tsi_norev − lm (seed 1234)** | **+5.45 [+3.34,+7.56]** | **+2.73 [+0.25,+5.21]** |
+| **tsi_norev_s2 − lm_s2 (seed 2)** | **+8.12 [+6.34,+10.01]** | **+3.47 [+0.99,+6.20]** |
+| (참고) lm − base / lm_s2 − base | +1.00 / +6.34 | +3.72 / +5.96 |
+| (참고) comp_v2 − lm / comp_v2_s2 − lm_s2 | +16.80 / +13.57 | +3.97 / +3.47 |
+- **주장 성립**: 사건 순서 지도(TSI)는 같은 NExT-QA LoRA 미세조정 대비 실사 움직임 방향 직접 답을 올린다. 두 seed 모두 KTH와 TOMATO 둘 다에서 CI > 0이다. TSI는 움직임 라벨을 쓰지 않으므로 v2 생성기 보정 문제와도 무관하다.
+- base 대비 이득(KTH +6.45/+14.46, TOMATO +6.45/+9.43)의 일부는 미세조정 자체의 효과였다(특히 seed 2의 lm_s2 − base KTH +6.34). LM-only 대비 TSI 고유 효과는 KTH +5~8, TOMATO +3이다.
+- KTH의 변화는 계속 left 정확도에서 나온다(lm 44.7 → tsi_norev 55.0, lm_s2 56.2 → tsi_norev_s2 71.1).
