@@ -519,3 +519,4 @@ paired bootstrap(영상 단위, 4,000회):
 - 짝수 유지율은 변하지 않는다(−0.54). 답을 무작정 뒤집어서 σ가 오른 것이 아니다.
 - 주의: TOMATO direction 문항은 MoDirect TOMATO와 같은 영상이고, v2 생성기 검증에 한 번 쓰였다(office-ff 기록). 그래서 생성기 설계와 겹치지 않는 근거는 TempCompass direction(+5.12)과 TOMATO rotation(+6.64)이다. 움직임 σ의 CI 하한은 +3.25로 기준 +5보다 낮다. 기준은 점추정이라 통과지만 여유가 크지 않다.
 - 라벨 버그 수정 하나로 4단계 결과가 뒤집혔다: comp(v1)는 움직임 σ −1.76, rotation −7.3이었고, comp_v2는 각각 +5.46, +6.64다.
+- dev(17:17): comp_v2 − LM-only = −0.05 [−0.98,+0.98], comp_v2 − TSI = −0.26 [−1.19,+0.67]. **seed 1234는 세 기준 모두 통과**다. 최종 판정은 seed 2(comp_v2_s2 vs tsi_norev_s2, 보조 표본 305로 seed 1234의 446보다 적음)를 기다린다.
