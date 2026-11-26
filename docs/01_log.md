@@ -659,3 +659,13 @@ held-out MVBench, base, 장면별 판독 → 식 연산자 합성 vs 직접 답:
 - comp_clean − tsi_norev: macro +0.02 [−0.61,+0.71], 움직임 σ v2 −0.44 [−2.73,+1.85], 홀수 σ 전체 −0.87, TOMATO rotation −5.59 [−9.79,−1.40], 짝수 유지 +0.09.
 - comp_clean − comp: macro +0.88 [+0.15,+1.59], 홀수 σ 전체 +1.66 [+0.58,+2.74]. event QA가 더 많은 쪽(400 vs 283)이 낫다는 용량 패턴과 같다.
 - **해석(사전 규칙, office-ff)**: comp와 comp_clean 둘 다 미달이므로 결론을 내리지 않는다(라벨 품질과 용량이 섞여 있음). 결과 전 예측("event QA가 거의 tsi_norev 수준이라 tsi_norev 재현에 가까울 것", 12:56)과 일치한다(macro +0.02).
+
+### comp seed 2 (v1 잡음 라벨, 재현용, 2026-11-26 12:25)
+`judge_comp.py --pair comp_s2:tsi_norev_s2 --pair comp_s2:comp_v2_s2`(outputs/judge/stage4_comp_s2.json). motion QA 111 / event QA 206.
+| comp − 같은 seed tsi_norev | macro | 홀수 σ 전체 v2 | 움직임 σ v2 | TOMATO direction | TOMATO rotation |
+|---|---|---|---|---|---|
+| seed 1234 | −0.86 | −2.53 | −1.76 | +0.00 | −7.34 |
+| seed 2 | −0.83 [−1.76,+0.08] | −2.41 [−3.57,−1.29] | −1.50 [−3.26,+0.26] | −6.30 | −3.15 |
+- **v1 잡음 라벨의 음성 결과가 재현된다.** 두 seed 모두 macro −0.8, 홀수 σ −2.5 수준이다.
+- 같은 seed에서 v2 라벨(comp_v2_s2)이 v1보다 낫다: 움직임 σ +2.99 [+0.97,+5.11], TOMATO direction +10.24, rotation +6.99. 라벨 버그가 실제로 해를 끼쳤다는 해석과 맞다.
+- 이 작업으로 큐가 비었다(12:25).
