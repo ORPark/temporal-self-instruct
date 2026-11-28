@@ -697,7 +697,7 @@ held-out MVBench, base, 장면별 판독 → 식 연산자 합성 vs 직접 답:
 - R: 홀수 σ +0~2pt, macro ±0.5. 잡음 쌍이 줄어드는 대신 고유 영상 수도 준다. 미달 쪽으로 예측한다.
 - P > G이고 G ≈ tsi_norev이면, 이득은 teacher forcing 토큰이 늘어서가 아니라 선호 대비 자체에서 온다고 해석한다.
 
-### 14단계 R 수정 (2026-11-28 19:10, 학습·벤치마크 결과 보기 전, 라벨 판독만 근거)
+### 14단계 R 수정 (2026-11-28 18:55, 학습·벤치마크 결과 보기 전, 라벨 판독만 근거)
 `refine_tsi.py` 결과(818쌍, 21분): g > 0 통과 646쌍(Jaccard 617, 겹침 569). 사전 등록 규칙(g1, g2 > 0)대로면 Jaccard 통과 48쌍이 빠지고 77쌍이 새로 들어온다.
 - 빠지는 48쌍은 대부분 같은 사건을 바꿔 말한 쌍이다("A woman pets a dog on the floor" || "A woman is petting a dog"). 의도대로다.
 - 새로 들어오는 77쌍은 대부분 margin이 +0.02~0.1인 거의 같은 문장이다("A baby is in a jumper" || "A baby is standing in a jumper", "robot moves around/across a white sheet"). 임계값 0은 잡음을 오히려 더한다.
