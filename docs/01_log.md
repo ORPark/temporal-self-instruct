@@ -849,3 +849,25 @@ held-out MVBench, base, 장면별 판독 → 식 연산자 합성 vs 직접 답:
 - mc/direction 이득 문항은 실제로 역재생에서 답을 옮긴 경우다. 예: mc783(카메라 방향) tsi_norev 원본·역재생 모두 A, R 원본 D(정답) → 역재생 A(= σ(D)).
 - **σ 규칙 주의(사후)**: TC yn/speed 이득 15문항 가운데 6개는 역재생해도 답이 바뀌지 않아야 하는 질문이다("same speed as", "fast-forward"). 그런데 v2 규칙은 이들에 σ = [1, 0]을 준다(yn1479, yn1683, yn593, yn189, yn273, yn2235). 동결된 규칙이므로 고치지 않고 주의만 남긴다. speed를 빼면 R의 moved hit 순증은 +24문항(+1.0pt)이다.
 - 해석: 라벨 정제는 학습 과제를 깨끗하게 만들고, 벤치마크 순서 사용을 조금(+1pt 안팎) 늘린다. 손실을 바꾼 G·P(0)보다는 낫지만 사전 기준(+3)에는 한참 못 미친다. F는 같은 τ = 0.1 grounding 규칙을 쓰므로, F − R이 입도만의 효과다.
+
+### 14단계 F 라벨 판독 관문 (2026-11-29 08:12, 학습 전)
+`gen_slot_captions.py` 62분, `refine_tsi.py --unit slot` 52분, 818개 영상 모두 4 slot이고 오류는 없다.
+- slot 캡션 4개 가운데 같은 문장이 둘 이상인 영상은 194개다. 같은 캡션 쌍은 규칙상 두 조건을 동시에 만족할 수 없으므로 자동으로 빠진다.
+- 자기 slot margin(lp[i][i] − 다른 slot 최댓값) 분위수 10/25/50/75/90%: −0.05 / 0.028 / 0.151 / 0.361 / 0.646. 반쪽 캡션의 min(g1, g2) 분위수(−0.046 / 0.022 / 0.152 / 0.385 / 0.63)와 거의 같다.
+| τ | 쌍 ≥ 1인 영상 | 쌍 수 | 거리 1 / 2 / 3 | 영상당 평균 쌍 |
+|---|---|---|---|---|
+| 0 | 794 | 3811 | 1813 / 1302 / 696 | 4.80 |
+| 0.05 | 753 | 3339 | 1531 / 1163 / 645 | 4.43 |
+| **0.1 (사용)** | **705** | **2914** | **1289 / 1037 / 588** | **4.13** |
+| 0.15 | 654 | 2538 | 1078 / 924 / 536 | 3.88 |
+| 0.2 | 599 | 2185 | 890 / 813 / 482 | 3.65 |
+- τ = 0.1에서 영상당 쌍 수 분포: 1개 68, 2개 57, 3개 141, 4개 88, 5개 149, 6개 202. R(483개 영상)과 겹치는 영상은 472개다. `train.py: tsi_slot_pairs`와 판독 스크립트의 쌍 수는 818개 영상 모두 일치한다.
+- 두 캡션의 단어 Jaccard 중앙값: R 쌍 0.25(≥ 0.6은 6.2%). F 쌍은 거리 1 0.25(4.2%), 거리 2 0.24(5.8%), 거리 3 0.23(4.6%)이다. 표면 겹침은 R과 같은 수준이다.
+- 무작위 판독(seed 0; 거리 1 14쌍, 거리 2 8쌍, 거리 3 8쌍): 구분되는 상태 약 17쌍, 초점만 다른 경계 사례 약 10쌍, 같은 사건을 다르게 말한 쌍 3쌍이다.
+  - 구분되는 상태 예: "couple walks a dog" → "dog runs past a man", "cat climbs a cat tree" → "cat walks on a blanket", "walk across a lawn" → "band plays on a stage", "girl slides down" → "toddler walks around the slide".
+  - 경계 사례 예: "man and baby playing with toys" → "sitting at a table", "girl holds a green apple" → "a green and yellow toy".
+  - 같은 사건 예: "ATV through a muddy pond / river", "walks along a rocky cliff edge / on a rocky mountain".
+  - 거리 1에 경계 사례가 가장 많다(14쌍 중 5쌍). 사전 예측("인접 slot 캡션은 잡음이 더 많다")대로다.
+- 판정: 규칙이 명백히 깨진 경우가 아니므로 수정하지 않는다. τ = 0.1을 그대로 쓴다.
+- 예산: `match_frac.py` 결과 tsi_frac = 0.45(aux 459개, 기준 446)다. 0.40은 409개로 기준에서 더 멀다. F는 영상 수가 많아(705) 고유 영상당 반복이 R보다 적다.
+- 큐: train_tsip_f(--tsi_unit slot --tsi_ground_min 0.1 --tsi_frac 0.45, 나머지는 tsi_norev와 같음), eval_tsip_f(orig, rev), dev_tsip_f. 기술용으로 probe_r, probe_f를 추가한다. 판정 기준과 예측은 사전 등록 그대로다.
