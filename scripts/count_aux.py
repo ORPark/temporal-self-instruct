@@ -35,6 +35,10 @@ def replay(run):
         gm = a.get("tsi_ground_min")
         for l in open(a["tsi_path"], encoding="utf-8"):
             x = json.loads(l)
+            if a.get("tsi_unit", "half") == "slot":
+                if T.tsi_slot_pairs(x, gm):
+                    tsi.add(x["vid"])
+                continue
             if gm is not None:
                 if x["g1"] > gm and x["g2"] > gm:
                     tsi.add(x["vid"])
@@ -59,6 +63,8 @@ def replay(run):
                 rng.random(); rng.random()          # motion_qa: format draw + answer-side draw
                 c["motion"] += 1
             elif aux:
+                if a.get("tsi_unit", "half") == "slot":
+                    rng.random()                          # arm F: slot-pair pick
                 rng.random(); rng.random(); rng.random()  # rev, format, answer-side
                 c["tsi"] += 1; c["tsi_vids"].append(vid)
         per_step.append(c)

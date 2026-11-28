@@ -803,3 +803,26 @@ held-out MVBench, base, 장면별 판독 → 식 연산자 합성 vs 직접 답:
   - 기존 판정(4단계 등)의 v2 움직임 부분집합에도 같은 성분이 섞여 있었다. 그 판정들은 미달이었으므로 결론은 바뀌지 않는다. 앞으로 σ를 보고할 때는 moved hit을 함께 보고한다.
 - 진단(probe_g, unseen): G의 D 형식 v는 +10.28로, tsi_norev +3.16과 P +28.43 사이다. Q 형식 v는 +5.56으로 tsi_norev +5.43과 같다. 생성 CE는 학습 형식(D) 안에서만 순서 읽기를 키우고 Q 형식으로도 옮겨 가지 않는다. DPO가 붙어야(P) 같은 영역 안에서 Q 형식으로 옮겨 간다(+9.16). 어느 쪽도 벤치마크로는 옮겨 가지 않는다.
 - 정리(G, P): 같은 굵은 과제(반쪽 단위 두 사건의 선후)에 감독을 더 거는 방향은 학습 영역 안의 순서 읽기를 크게 키우지만, 벤치마크 순서 사용(moved hit)은 TSI QA 단독과 같다.
+
+## 14단계 F — 세밀 입도 TSI, 사전 등록 (2026-11-29 03:55, 라벨·학습·벤치마크 결과 보기 전)
+동기: P와 G 진단에서 같은 굵은 과제(반쪽 단위 두 사건의 선후)를 더 세게 감독하면 학습 영역 안의 순서 읽기는 커지지만, 벤치마크 순서 사용(moved hit)은 그대로였다. 가설: 전이를 막는 것은 손실이 아니라 과제의 입도다. TempCompass 순서·방향·속성 변화 문항은 짧은 클립 안의 세밀한 선후를 묻는다. F는 라벨 단위를 반쪽(2 slot)에서 slot(2프레임, 클립의 1/4)으로 낮춘다.
+
+**데이터 구성**
+1. `gen_slot_captions.py`: half_captions.jsonl의 영상 818개와 같은 집합(NExT-QA 학습 영상, dev 제외)을 쓴다. slot i(i = 0..3)만 영상으로 넣고 반쪽 캡션과 같은 프롬프트 "Describe the main action in this video in one short sentence."로 greedy 생성한다(최대 24토큰, 베이스 모델, slot 자신의 시각 표시 `<t seconds>` 하나).
+2. `refine_tsi.py --unit slot`: 베이스 모델로 lp[i][k] = lp(캡션 i | slot k 단독)를 구한다(캡션 토큰 평균 log-prob, <|im_end|> 제외, 생성과 같은 프롬프트). 16회 forward × 818개다.
+3. 쌍 규칙(`train.py: tsi_slot_pairs`, τ = 0.1, R 수정과 같은 값): "c_i before c_j"(i < j)는 lp[i][i] − max_{k≥j} lp[i][k] > τ 이고 lp[j][j] − max_{k≤i} lp[j][k] > τ일 때만 쓴다. 맞은편의 모든 slot과 비교하는 이유는 사건이 반복될 때(A, B, A) 생기는 모순 라벨("A before B"와 "B before A")을 없애기 위해서다. 단위가 두 개일 때 이 규칙은 R의 규칙과 같다.
+4. 쌍이 하나 이상인 영상이 TSI 풀이 된다. aux 표본마다 그 영상의 유효한 쌍 가운데 하나를 고르게 뽑는다(rng.random() 1회, count_aux 재현에 반영). 이후 QA 구성은 tsi_norev와 같다. yes/no 50%(`Does "x" happen before "y" in this video?\nAnswer yes or no.`), MC 50%(`Which option describes the order of events in this video?\nA. …, then …\nB. …, then …\nAnswer with the option's letter from the given choices directly.`). 답 쪽은 무작위, 영상은 원래 순서로 4 slot 전체를 보여 준다. 손실은 1토큰 hard-label CE이고 λ_tsi = 1이다.
+5. 예산: `match_frac.py`로 tsi_norev(446)에 가장 가까운 0.05 단위 tsi_frac을 고른다(R 수정과 같은 규칙).
+- 나머지(seed 1234, 150 step × accum 8, LoRA r16/α32, lr 1e-4 cosine, 시스템 프롬프트 없음, thinking 끔)는 tsi_norev와 같다.
+- 라벨 판독 관문: 생성과 채점이 끝나면 학습 전에 쌍 수, 거리별 분포, 무작위 쌍 판독을 기록한다. 규칙이 명백히 깨진 경우에만 학습 결과를 보기 전에 수정하고, 수정하면 이유를 남긴다.
+
+**비교**: F − tsi_norev가 주 판정이다(입도 + grounding 필터). F − R은 기술용이다(같은 grounding 규칙에서 입도만 다름).
+
+**판정 기준 (F용, tsi_norev 대비)**
+- 사용 개선: 홀수 moved-point hit(v2, 전체) 차이 ≥ +3pt이고 CI 하한 > 0. G 분석에서 홀수 σ 전체에 순서와 무관한 고정점 hit이 섞인다는 것을 확인했으므로 F부터는 moved hit을 쓴다. 홀수 σ 전체 v2도 함께 보고한다.
+- 성능 개선: macro CI 하한 > 0.
+- 안전 조건: 짝수 유지 ≥ −3pt, dev ≥ −1pt. 사용 개선으로 통과할 때는 macro ≥ −0.5도 요구한다. seed 1234와 seed 2 둘 다 통과해야 개선 주장을 한다.
+
+**결과 전 예측**
+- moved hit +0~3pt, macro ±0.5. 통과 확률은 1/4 정도로 본다. 인접 slot 캡션은 잡음이 더 많고, 입도 가설은 하위 집단 하나(Vinoground text 대 TC order)에서 사후로 나온 것이다.
+- 변화가 있다면 TempCompass order·attribute_change 쪽 moved hit에서 먼저 보이고, Vinoground text는 그대로이거나 내려갈 것이다(굵은 쌍의 비중이 줄어든다).

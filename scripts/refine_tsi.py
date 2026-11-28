@@ -10,7 +10,12 @@ content the other half shows equally well, and "c1 before c2" is not decidable f
 Both captions came from greedy decoding on their own half, so lp(c|own half) is favoured by construction;
 the test is whether the other half explains the caption as well.
 
-usage: refine_tsi.py --src outputs/tsi/half_captions.jsonl --out outputs/tsi/half_captions_grounded.jsonl"""
+Slot mode (arm F, --unit slot): the source holds one caption per slot (gen_slot_captions.py); writes the
+matrix lp[i][j] = lp(caption of slot i | slot j alone, same prompt). A slot pair (i, j) is grounded at tau
+iff lp[i][i] - lp[i][j] > tau and lp[j][j] - lp[j][i] > tau (applied in train.py, --tsi_unit slot).
+
+usage: refine_tsi.py --src outputs/tsi/half_captions.jsonl --out outputs/tsi/half_captions_grounded.jsonl
+       refine_tsi.py --unit slot --src outputs/tsi/slot_captions.jsonl --out outputs/tsi/slot_captions_grounded.jsonl"""
 import argparse, json, os, sys, time
 import torch
 import torch.nn.functional as F
@@ -35,6 +40,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--src", default="outputs/tsi/half_captions.jsonl")
     ap.add_argument("--out", default="outputs/tsi/half_captions_grounded.jsonl")
+    ap.add_argument("--unit", default="half", choices=["half", "slot"])
     a = ap.parse_args()
     rows = [json.loads(l) for l in open(a.src, encoding="utf-8")]
     done = {json.loads(l)["vid"] for l in open(a.out, encoding="utf-8")} if os.path.exists(a.out) else set()
@@ -46,6 +52,14 @@ def main():
                 continue
             enc = load_feats(MODEL_TAG, "nextqa", x["vid"], 8)
             T = enc["grid"][0]
+            if a.unit == "slot":
+                caps = [c.strip() for c in x["caps"]]
+                r = dict(x)
+                r["lp"] = [[cap_lp(m, enc, [j], caps[i]) for j in range(T)] for i in range(T)]
+                fo.write(json.dumps(r) + "\n")
+                if k % 100 == 0:
+                    fo.flush(); print(k, len(rows), f"{(time.time() - t0) / 60:.1f} min", flush=True)
+                continue
             h1, h2 = list(range(T // 2)), list(range(T // 2, T))
             c1, c2 = x["c1"].strip(), x["c2"].strip()
             r = dict(x)

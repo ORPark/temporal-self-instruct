@@ -98,6 +98,21 @@ def load_nextqa(seed):
     return rows
 
 
+def tsi_slot_pairs(x, tau):
+    """Stage 14 arm F: grounded slot-caption pairs of one video (refine_tsi.py --unit slot row; lp[i][k] =
+    lp(caption i | slot k)). "c_i before c_j" (i < j) is kept iff c_i is better explained by slot i than by
+    every slot k >= j, and c_j by slot j than by every slot k <= i (margins > tau). Checking all slots on the
+    other side, not only the paired one, removes contradictory labels when an event recurs (A, B, A would
+    otherwise give both "A before B" and "B before A"). With two units this is the half-caption rule of arm R.
+    Returns [(c_i, c_j), ...] in (i, j) order."""
+    lp, caps = x["lp"], [c.strip().rstrip(".") for c in x["caps"]]
+    T = len(caps)
+    return [(caps[i], caps[j]) for i in range(T) for j in range(i + 1, T)
+            if caps[i] and caps[j]
+            and lp[i][i] - max(lp[i][k] for k in range(j, T)) > tau
+            and lp[j][j] - max(lp[j][k] for k in range(i + 1)) > tau]
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", required=True)
@@ -129,6 +144,9 @@ def main():
     ap.add_argument("--tsi_pref_lam", type=float, default=0.0,
                     help="stage 14 P: DPO, true-order description preferred over the swapped one, reference = frozen base (no rng draws)")
     ap.add_argument("--tsi_pref_beta", type=float, default=0.1)
+    ap.add_argument("--tsi_unit", default="half", choices=["half", "slot"],
+                    help="stage 14 F: 'slot' = order QA over grounded pairs of per-slot captions (tsi_path from refine_tsi.py "
+                         "--unit slot, tau = --tsi_ground_min); one extra rng.random() per aux sample picks the pair")
     ap.add_argument("--motion_path", default=None, help="jsonl {vid, subject, dirs}: motion QA replaces event QA for TSI aux samples")
     ap.add_argument("--motion_share", type=float, default=0.5, help="P(motion QA | TSI aux sample on a labelled video)")
     ap.add_argument("--swap_lam", type=float, default=0.0, help="caption-free half-swap ordering control weight")
@@ -175,6 +193,12 @@ def main():
             return " ".join(re.sub(r"[^a-z0-9 ]", " ", t.lower()).split())
         for l in open(a.tsi_path, encoding="utf-8"):
             x = json.loads(l)
+            if a.tsi_unit == "slot":
+                assert a.tsi_ground_min is not None, "--tsi_unit slot needs --tsi_ground_min"
+                pairs = tsi_slot_pairs(x, a.tsi_ground_min)
+                if pairs:
+                    tsi[x["vid"]] = pairs
+                continue
             if a.tsi_ground_min is not None:
                 keep = x["g1"] > a.tsi_ground_min and x["g2"] > a.tsi_ground_min
             else:
@@ -183,7 +207,10 @@ def main():
             if keep:
                 tsi[x["vid"]] = (x["c1"].strip().rstrip("."), x["c2"].strip().rstrip("."))
         rule = f"grounding margins > {a.tsi_ground_min}" if a.tsi_ground_min is not None else "Jaccard < 0.6"
-        print(f"TSI videos with distinct half captions ({rule}): {len(tsi)}", flush=True)
+        if a.tsi_unit == "slot":
+            print(f"TSI videos with >= 1 grounded slot pair ({rule}): {len(tsi)}, pairs {sum(map(len, tsi.values()))}", flush=True)
+        else:
+            print(f"TSI videos with distinct half captions ({rule}): {len(tsi)}", flush=True)
     motion = {}
     if a.motion_path:
         n_all = n_bad = 0
@@ -325,7 +352,11 @@ def main():
             elif aux_tsi:
                 # Temporal Self-Instruct: order QA built from the model's own half captions; the label is
                 # known by construction. With the video reversed (slot order) the label flips.
-                c1, c2 = tsi[vid]
+                if a.tsi_unit == "slot":     # arm F: one grounded slot pair, earlier slot first
+                    pairs = tsi[vid]
+                    c1, c2 = pairs[min(int(rng.random() * len(pairs)), len(pairs) - 1)]
+                else:
+                    c1, c2 = tsi[vid]
                 if a.tsi_gen_lam > 0 or a.tsi_pref_lam > 0:
                     gen_job = (c1, c2)     # run after the main backward (memory); uses no rng draws
                 lo = lambda t: t[0].lower() + t[1:] if t else t
