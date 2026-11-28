@@ -122,6 +122,13 @@ def main():
     ap.add_argument("--tsi_frac", type=float, default=0.5)
     ap.add_argument("--tsi_path", default="outputs/tsi/half_captions.jsonl")
     ap.add_argument("--tsi_rev_prob", type=float, default=0.5, help="share of TSI samples shown with the video reversed (label flipped)")
+    ap.add_argument("--tsi_ground_min", type=float, default=None,
+                    help="stage 14 R: keep a caption pair only if both grounding margins g1, g2 (refine_tsi.py) exceed this; replaces the Jaccard rule")
+    ap.add_argument("--tsi_gen_lam", type=float, default=0.0,
+                    help="stage 14 G: teacher-forced self-description 'First, c1. Then, c2.' on every TSI aux sample (no rng draws)")
+    ap.add_argument("--tsi_pref_lam", type=float, default=0.0,
+                    help="stage 14 P: DPO, true-order description preferred over the swapped one, reference = frozen base (no rng draws)")
+    ap.add_argument("--tsi_pref_beta", type=float, default=0.1)
     ap.add_argument("--motion_path", default=None, help="jsonl {vid, subject, dirs}: motion QA replaces event QA for TSI aux samples")
     ap.add_argument("--motion_share", type=float, default=0.5, help="P(motion QA | TSI aux sample on a labelled video)")
     ap.add_argument("--swap_lam", type=float, default=0.0, help="caption-free half-swap ordering control weight")
@@ -168,10 +175,15 @@ def main():
             return " ".join(re.sub(r"[^a-z0-9 ]", " ", t.lower()).split())
         for l in open(a.tsi_path, encoding="utf-8"):
             x = json.loads(l)
-            w1, w2 = set(_norm(x["c1"]).split()), set(_norm(x["c2"]).split())
-            if w1 and w2 and len(w1 & w2) / len(w1 | w2) < 0.6:
+            if a.tsi_ground_min is not None:
+                keep = x["g1"] > a.tsi_ground_min and x["g2"] > a.tsi_ground_min
+            else:
+                w1, w2 = set(_norm(x["c1"]).split()), set(_norm(x["c2"]).split())
+                keep = bool(w1 and w2 and len(w1 & w2) / len(w1 | w2) < 0.6)
+            if keep:
                 tsi[x["vid"]] = (x["c1"].strip().rstrip("."), x["c2"].strip().rstrip("."))
-        print(f"TSI videos with distinct half captions: {len(tsi)}", flush=True)
+        rule = f"grounding margins > {a.tsi_ground_min}" if a.tsi_ground_min is not None else "Jaccard < 0.6"
+        print(f"TSI videos with distinct half captions ({rule}): {len(tsi)}", flush=True)
     motion = {}
     if a.motion_path:
         n_all = n_bad = 0
@@ -215,6 +227,7 @@ def main():
             pl = b["prompt_len"]
             use_con = a.lam > 0
             gc_job = None
+            gen_job = None
             h = fwd([ids], [b["feats"]], [list(b["grid"])],
                     cap_pos=[last_slot_positions(ids, m.video_token_id, n)] if use_con else None)
             anchor = cap.take()[0] if use_con else None
@@ -313,6 +326,8 @@ def main():
                 # Temporal Self-Instruct: order QA built from the model's own half captions; the label is
                 # known by construction. With the video reversed (slot order) the label flips.
                 c1, c2 = tsi[vid]
+                if a.tsi_gen_lam > 0 or a.tsi_pref_lam > 0:
+                    gen_job = (c1, c2)     # run after the main backward (memory); uses no rng draws
                 lo = lambda t: t[0].lower() + t[1:] if t else t
                 rev = rng.random() < a.tsi_rev_prob
                 order = list(range(T))[::-1] if rev else list(range(T))
@@ -372,6 +387,42 @@ def main():
                     fwd(g_ids[c:c + a.chunk], g_feats[c:c + a.chunk], g_grids[c:c + a.chunk], cap_pos=g_pos[c:c + a.chunk])
                     rc = cap.take()
                     (rc * g_reps.grad[c:c + a.chunk]).sum().backward()
+            if gen_job is not None:
+                # Stage 14 G / P on the same TSI aux sample (original order, same captions as the QA).
+                # G: teacher-forced CE on the model's own composed description y_w = "First, c1. Then, c2."
+                # P: DPO with y_l = the same two captions in swapped order; reference = frozen base model
+                #    (adapter disabled); summed answer-token log-probs, beta = tsi_pref_beta.
+                c1, c2 = gen_job
+                low = lambda t: t[0].lower() + t[1:] if t else t
+                gq = "Describe what happens in this video, in order."
+                seqs = [f"First, {low(c1)}. Then, {low(c2)}."]
+                if a.tsi_pref_lam > 0:
+                    seqs.append(f"First, {low(c2)}. Then, {low(c1)}.")
+                bg = [m.build(enc, gq, order=list(range(T)), answer=y) for y in seqs]
+                g_ids = [x["input_ids"] for x in bg]; g_pl = [x["prompt_len"] for x in bg]
+                g_feats = [x["feats"] for x in bg]; g_grid = [list(x["grid"]) for x in bg]
+
+                def tok_lp(hrow, i):
+                    lg = (hrow[g_pl[i] - 1:len(g_ids[i]) - 1] @ W.T).float()
+                    return -F.cross_entropy(lg, torch.tensor(g_ids[i][g_pl[i]:], device=dev), reduction="none")
+                hg = fwd(g_ids, g_feats, g_grid)
+                lps = [tok_lp(hg[i], i) for i in range(len(seqs))]
+                gterm = 0.0
+                if a.tsi_gen_lam > 0:
+                    gl = -lps[0].mean()
+                    gterm = gterm + a.tsi_gen_lam * gl
+                    rec.update(gen=gl.item())
+                if a.tsi_pref_lam > 0:
+                    with torch.no_grad(), pm.disable_adapter():
+                        hr = fwd(g_ids, g_feats, g_grid)
+                        ref = [tok_lp(hr[i], i).sum() for i in range(2)]
+                    pw, pl_ = lps[0].sum(), lps[1].sum()
+                    margin = (pw - ref[0]) - (pl_ - ref[1])
+                    dpo = -F.logsigmoid(a.tsi_pref_beta * margin)
+                    gterm = gterm + a.tsi_pref_lam * dpo
+                    rec.update(pref=dpo.item(), pref_margin=margin.item(), pref_acc=float(pw.item() > pl_.item()),
+                               ref_acc=float(ref[0].item() > ref[1].item()))
+                scaler.scale(gterm / a.accum).backward()
             for k, v in rec.items():
                 agg.setdefault(k, []).append(v)
         scaler.unscale_(opt)

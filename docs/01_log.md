@@ -669,3 +669,30 @@ held-out MVBench, base, 장면별 판독 → 식 연산자 합성 vs 직접 답:
 - **v1 잡음 라벨의 음성 결과가 재현된다.** 두 seed 모두 macro −0.8, 홀수 σ −2.5 수준이다.
 - 같은 seed에서 v2 라벨(comp_v2_s2)이 v1보다 낫다: 움직임 σ +2.99 [+0.97,+5.11], TOMATO direction +10.24, rotation +6.99. 라벨 버그가 실제로 해를 끼쳤다는 해석과 맞다.
 - 이 작업으로 큐가 비었다(12:25).
+
+## 14단계 — TSI 고도화 (TSI+), 사전 등록 (2026-11-28, 결과 보기 전)
+사용자 요청(2026-11-28): self-instruct 순서 QA만 쓰지 말고 (1) 모델이 생성한 답을 직접 teacher forcing, (2) 정답 라벨 정제, (3) 더 나은 손실을 시도.
+현재 TSI 손실 확인: KL이 아니라 **1토큰 정답("yes"/"no"/"A"/"B")의 hard-label cross-entropy**다(one-hot 표적과의 KL과 같다). KL을 쓰는 것은 TCD-SD(E2-e)뿐이다.
+기준 레시피는 tsi_norev(λ=1, frac 0.5, 반전 없음)이다. 세 arm은 각각 한 가지만 바꾼다. 데이터 순서, step, LoRA는 같다.
+
+| arm | 바꾸는 것 | 구현 |
+|---|---|---|
+| **R** 라벨 정제 | 캡션 쌍 선택 규칙 | `refine_tsi.py`: 베이스 모델, 생성과 같은 프롬프트로 g1 = lp(c1\|앞 절반) − lp(c1\|뒤 절반), g2 = lp(c2\|뒤) − lp(c2\|앞)을 계산한다(lp = 캡션 토큰 평균 log-prob). g1 > 0이고 g2 > 0인 쌍만 남긴다(Jaccard 규칙 대체, `--tsi_ground_min 0`). 영상 수가 줄어든 만큼 `--tsi_frac`을 올려 보조 표본 수를 tsi_norev(446)와 맞춘다. 값은 count_aux 재현으로 정하고, 446 이상이 되는 가장 작은 0.05 단위를 쓴다 |
+| **G** 자기 생성 서술 teacher forcing | 손실 항 추가 | 같은 보조 표본에서 기존 QA에 더해 "Describe what happens in this video, in order." → "First, c1. Then, c2."(c1, c2 = 모델 자신의 반쪽 묘사) 전체 토큰 CE를 추가한다(λ_gen = 1, 원래 순서 영상). rng를 쓰지 않아 QA 표본은 tsi_norev와 같다 |
+| **P** 선호 손실 | G + DPO | y_w = 참 순서 서술, y_l = 같은 두 캡션의 뒤바뀐 순서 서술이다. 참조 모델은 고정 베이스(adapter 끔)이고, 답 토큰 log-prob의 합을 쓴다. L = −log σ(β[(π_w − ref_w) − (π_l − ref_l)]), β = 0.1, λ_pref = 1. CE(G 항)를 같이 둬서 DPO가 두 우도를 함께 낮추는 것을 막는다 |
+
+비교: G − tsi_norev = 생성 teacher forcing의 효과, P − G = 선호 대비 항의 효과, R − tsi_norev = 라벨 정제의 효과. R은 TSI 영상 집합이 달라 rng 흐름이 tsi_norev와 다르다(seed 간 차이 수준의 잡음, LM-only s1/s2 macro 0.77). G와 P는 QA 표본이 같다.
+
+**판정 기준 (tsi_norev와 같은 seed 기준, judge_comp.py, σ는 v2를 주로 쓰고 v1은 함께 출력)**
+- 사용 개선: 홀수 σ 반응(전체) 차이 ≥ +3pt이고 paired CI 하한 > 0.
+- 성능 개선: macro 차이의 CI 하한 > 0.
+- 안전 조건(둘 다 공통): 짝수 유지율 ≥ 기준 −3pt, NExT-QA dev ≥ 기준 −1pt. 사용 개선으로 통과할 때는 macro ≥ 기준 −0.5도 요구한다.
+- 개선 주장은 seed 1234와 seed 2 둘 다 통과해야 한다. seed 1234에서 미달인 arm은 그것으로 미달이 확정되고, seed 2는 돌리지 않는다(4단계와 같은 방식).
+- 조건부: 두 성분 이상이 seed 1234를 통과하면 결합 arm(R 라벨 + 통과한 손실)을 추가로 등록한다.
+- tsi_norev의 dev 평가가 없으므로(dev는 tsi 반전 50%만 있음) dev_tsi_norev를 먼저 큐에 넣는다.
+
+**결과 전 예측**
+- P: 홀수 σ +3~6pt, macro +0~1. 뒤바뀐 서술은 같은 토큰을 다른 순서로 담으므로 기울기가 순서를 정하는 지점에 몰린다. 사용 개선 통과 확률은 반반으로 본다.
+- G: 홀수 σ +1~3pt, macro ±0.5. 감독 토큰은 많지만 대부분 내용 이어 쓰기이고, 순서를 정하는 토큰은 "First," 뒤 몇 개뿐이다. +3pt에는 못 미칠 것으로 본다.
+- R: 홀수 σ +0~2pt, macro ±0.5. 잡음 쌍이 줄어드는 대신 고유 영상 수도 준다. 미달 쪽으로 예측한다.
+- P > G이고 G ≈ tsi_norev이면, 이득은 teacher forcing 토큰이 늘어서가 아니라 선호 대비 자체에서 온다고 해석한다.

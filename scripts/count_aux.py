@@ -32,8 +32,13 @@ def replay(run):
     rng = random.Random(a["seed"] + 1)
     tsi = set()
     if a.get("tsi_lam", 0) > 0:
+        gm = a.get("tsi_ground_min")
         for l in open(a["tsi_path"], encoding="utf-8"):
             x = json.loads(l)
+            if gm is not None:
+                if x["g1"] > gm and x["g2"] > gm:
+                    tsi.add(x["vid"])
+                continue
             w1, w2 = set(norm(x["c1"]).split()), set(norm(x["c2"]).split())
             if w1 and w2 and len(w1 & w2) / len(w1 | w2) < 0.6:
                 tsi.add(x["vid"])
