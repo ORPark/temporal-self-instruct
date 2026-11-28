@@ -50,7 +50,7 @@ def replay(run):
                 motion.add(x["vid"])
     it, per_step = 0, []
     for step in range(a["steps"]):
-        c = {"motion": 0, "tsi": 0}
+        c = {"motion": 0, "tsi": 0, "tsi_vids": []}
         for _ in range(a["accum"]):
             vid = rows[it % len(rows)][0]; it += 1
             aux = a["tsi_lam"] > 0 and vid in tsi and rng.random() < a["tsi_frac"]
@@ -60,7 +60,7 @@ def replay(run):
                 c["motion"] += 1
             elif aux:
                 rng.random(); rng.random(); rng.random()  # rev, format, answer-side
-                c["tsi"] += 1
+                c["tsi"] += 1; c["tsi_vids"].append(vid)
         per_step.append(c)
     return a, tsi, motion, per_step
 
