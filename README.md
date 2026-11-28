@@ -59,6 +59,12 @@ scripts/train.py           LoRA 학습: LM + VT-Contrast(+변형) + AoT 보조 Q
 scripts/diag_reps.py       last-slot 표현 진단 (모든 slot 순열 × drop-one positive)
 scripts/report.py          표, 차원별 분석, paired bootstrap CI
 scripts/queue_runner.sh    GPU 작업 순차 큐
+scripts/gen_half_captions.py  TSI: 모델 자신이 앞·뒤 절반에 붙인 한 문장 캡션 생성
+scripts/refine_tsi.py      TSI 라벨 정제(14단계 R): 각 캡션이 자기 절반에 근거하는지 베이스 모델 log-prob margin으로 채점
+scripts/count_aux.py       train.py rng 재현으로 run별 보조 표본 수·추출 영상·구간별 판단 손실 계산
+scripts/judge_comp.py      같은 seed 두 run 판정: 홀수 σ 반응, 짝수 유지, macro, dev (paired bootstrap)
+scripts/sigma_disagree.py  두 run의 홀수 σ 문항 단위 불일치 표와 예시 문항
+scripts/probe_order.py     학습 형식 순서 margin을 영상 성분 (원본−역순)/2와 순서 무관 성분으로 분해 (14단계 진단)
 src/vtc/core.py            프레임/특징 로딩, slot 순서·타임스탬프 지정 입력 구성, prefix-cache 보기 채점
 src/vtc/benchmarks.py      벤치마크 로더와 지표
 src/vtc/analysis.py        디코딩 규칙(TCD, 보기 순서 편향 제거), bootstrap, 순서 민감도
