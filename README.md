@@ -65,6 +65,11 @@ scripts/count_aux.py       train.py rng 재현으로 run별 보조 표본 수·�
 scripts/judge_comp.py      같은 seed 두 run 판정: 홀수 σ 반응, 짝수 유지, macro, dev (paired bootstrap)
 scripts/sigma_disagree.py  두 run의 홀수 σ 문항 단위 불일치 표와 예시 문항
 scripts/probe_order.py     학습 형식 순서 margin을 영상 성분 (원본−역순)/2와 순서 무관 성분으로 분해 (14단계 진단)
+scripts/match_frac.py      count_aux 재현으로 기준 run과 보조 표본 수가 가장 가까운 tsi_frac 선택 (14단계)
+scripts/gen_slot_captions.py  slot(2프레임) 단위 자기 캡션 생성 (14단계 F)
+scripts/make_cam_motion.py    slot 단위 창 이동으로 합성 카메라 움직임(pan/tilt/zoom) 특징 생성 (15단계 M)
+scripts/make_spatial_labels.py  베이스 모델 자신의 프레임별 박스에서 시점별 위치·움직임 항목 생성 (15단계 S)
+scripts/judge_seeds.py     여러 seed 묶음 판정: seed별 paired 차이 평균과 같은 문항 공동 부트스트랩 CI (15단계)
 src/vtc/core.py            프레임/특징 로딩, slot 순서·타임스탬프 지정 입력 구성, prefix-cache 보기 채점
 src/vtc/benchmarks.py      벤치마크 로더와 지표
 src/vtc/analysis.py        디코딩 규칙(TCD, 보기 순서 편향 제거), bootstrap, 순서 민감도

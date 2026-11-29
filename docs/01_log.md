@@ -956,7 +956,7 @@ held-out MVBench, base, 장면별 판독 → 식 연산자 합성 vs 직접 답:
 **결론(가설)**: TSI는 LLM이 사건 내용에 대해서만 slot 순서를 읽도록 가르친다. 움직임 질문에서는 정적 내용으로 답하고 순서는 참조하지 않는다(stay). 해결하려면 답이 공간 상태(위치, 크기)의 slot 순서에 달린 감독이 필요하다. 그 라벨은 학습될 만큼 정확하고 양이 충분해야 한다.
 
 ### 공통 절차 (모든 15단계 run)
-- seed 1, 2, 3. `--exclude_dev 1`: 학습 행을 seed 1234 앞 1,200행의 영상 810개로 제한한다(nextqa_dev와 겹치지 않고 모두 TSI 캡션이 있다). 학습 행 수는 7,158개 중 앞 1,200개를 쓴다.
+- seed 1, 2, 3. `--exclude_dev 1`: 학습 행을 seed 1234 앞 1,200행의 영상 810개로 제한한다(nextqa_dev와 겹치지 않고 모두 TSI 캡션이 있다). 학습 행은 7,118개(영상 810개)이고 그중 seed별로 섞은 앞 1,200개를 쓴다(13:07 스모크 테스트에서 확인해 정정, 7,158은 영상 818개 기준 값이었다).
 - 기준 tsn_s{1,2,3}: tsi_norev 레시피 그대로다. L = L_LM + 1.0 × CE(TSI 1토큰 정답 + `<|im_end|>` + 줄바꿈). TSI QA는 반쪽 캡션(Jaccard < 0.6)에서 만들고, tsi_frac 0.5, 역재생 없음. 표본 수(dry-run)는 seed 1/2/3에서 437/478/450이다.
 - 공통 학습 설정: LoRA r16/α32(dropout 0.05, LLM의 attention·MLP·linear-attention 투영), AdamW lr 1e-4, warmup 5% + cosine(최저 0.1배), 150 step × accum 8 (배치 1), fp16 GradScaler, gradient clipping 1.0, gradient checkpointing. 시스템 프롬프트 없음, thinking 끔, 8프레임 = 4 slot(2프레임씩), slot마다 `<t seconds>` 표시.
 - 새 arm은 기준 위에 보조 QA를 더한다. 새 QA는 각자 rng 흐름을 쓴다(M: seed + 101, S: seed + 202). 그래서 같은 seed에서 LM 행과 TSI QA 표본은 기준과 똑같다. 새 QA 손실은 주 backward 뒤에 따로 backward한다(메모리). 손실 가중치는 1.0, 형태는 TSI와 같은 답 토큰 CE다.
