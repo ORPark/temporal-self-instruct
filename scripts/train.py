@@ -15,6 +15,7 @@ import torch.nn.functional as F
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
 from vtc.core import VTModel, load_feats, Capture, last_slot_positions, MODEL_TAG, DTYPE
 from vtc.motion_qa import motion_qa, valid_label
+from vtc import state_trace_fmt as SF
 
 TEMPORAL_KW = ("before", "after", "first", "then", "end of", "beginning", "start", "begin", "finally", "last",
                "while", "when", "during", "next", "later", "earlier", "previous", "afterwards", "until", "once")
@@ -213,6 +214,12 @@ def main():
     ap.add_argument("--sp_lam", type=float, default=0.0, help="stage 15 S: spatial-state self-instruct QA weight (own rng stream)")
     ap.add_argument("--sp_frac", type=float, default=0.8)
     ap.add_argument("--sp_path", default="outputs/tsi/spatial_labels.jsonl")
+    ap.add_argument("--st_lam", type=float, default=0.0, help="stage 16 ST-1a': state-trace direction QA weight (own rng stream)")
+    ap.add_argument("--st_frac_move", type=float, default=1.0, help="gate for videos whose asked label is a movement")
+    ap.add_argument("--st_frac_zero", type=float, default=0.4, help="gate for still / neither videos")
+    ap.add_argument("--st_path", default="outputs/tsi/state_trace_labels.jsonl")
+    ap.add_argument("--st_target", choices=["trace", "answer"], default="trace",
+                    help="trace: positions + change line + conclusion + Answer: X (ST tail); answer: letter only (MC tail, control)")
     ap.add_argument("--swap_lam", type=float, default=0.0, help="caption-free half-swap ordering control weight")
     ap.add_argument("--swap_frac", type=float, default=0.5)
     ap.add_argument("--gc", type=int, default=1, help="gradient checkpointing")
@@ -257,6 +264,13 @@ def main():
         print(f"exclude_dev: {len(rows)} rows on {len(pool)} pool videos", flush=True)
     cam_rng, sp_rng = random.Random(a.seed + 101), random.Random(a.seed + 202)   # stage 15 streams; the main rng is untouched
     cam, sp = {}, {}
+    st_rng = random.Random(a.seed + 303)   # stage 16 stream; identical draws for --st_target trace and answer
+    st = {}
+    if a.st_lam > 0:
+        for l in open(a.st_path, encoding="utf-8"):
+            x = json.loads(l)
+            st[x["vid"]] = (x["subject"], [tuple(v) if v else None for v in x["S"]], tuple(x["ask"]), x["moving"])
+        print(f"state-trace videos: {len(st)} (moving {sum(v[3] for v in st.values())}), target {a.st_target}", flush=True)
     if a.cam_lam > 0:
         for l in open(a.cam_meta, encoding="utf-8"):
             x = json.loads(l); cam[x["vid"]] = x["variants"]
@@ -558,6 +572,33 @@ def main():
                 spl = F.cross_entropy((hp[0, plp - 1:len(ids_p) - 1] @ W.T).float(), torch.tensor(ids_p[plp:], device=dev))
                 scaler.scale(a.sp_lam * spl / a.accum).backward()
                 rec.update(sp=spl.item())
+            # Stage 16 ST-1a': 1 gate draw per row on an item video, then 4 draws when it opens.
+            if a.st_lam > 0 and vid in st:
+                subj, S0, ask, moving = st[vid]
+                if st_rng.random() < (a.st_frac_move if moving else a.st_frac_zero):
+                    r_rev, r_nopt, r_perm, r_style = (st_rng.random() for _ in range(4))
+                    order = list(range(T))[::-1] if r_rev < 0.5 else list(range(T))
+                    S_eff = S0[::-1] if r_rev < 0.5 else S0
+                    ts_st = enc["ts"][:T]          # a reordered video keeps an increasing clock (video_variant)
+                    _, lab = SF.reasoning(subj, S_eff, ts_st, ask)
+                    _, gi, texts = SF.options(lab, ask, r_nopt, random.Random(int(r_perm * 2 ** 31)), int(r_style < 0.5))
+                    if a.st_target == "trace":
+                        qs_ = SF.question(subj, ask, texts, SF.ST_TAIL.format(subj))
+                        ans_ = SF.target(subj, S_eff, ts_st, ask, SF.LETTERS[gi])
+                    else:
+                        qs_ = SF.question(subj, ask, texts, SF.MC_TAIL)
+                        ans_ = SF.LETTERS[gi]
+                    bs = m.build(enc, qs_, order=order, answer=ans_)
+                    ids_s = bs["input_ids"]; pls = bs["prompt_len"]
+                    hs = fwd([ids_s], [bs["feats"]], [list(bs["grid"])])
+                    lg = (hs[0, pls - 1:len(ids_s) - 1] @ W.T).float()
+                    tg = torch.tensor(ids_s[pls:], device=dev)
+                    stl = F.cross_entropy(lg, tg)
+                    scaler.scale(a.st_lam * stl / a.accum).backward()
+                    li = len(ids_s) - pls - 3        # target ends with: letter, <|im_end|>, newline
+                    assert m.tok.decode([ids_s[pls + li]]).strip() == SF.LETTERS[gi]
+                    rec.update(st=stl.item(), st_ans=F.cross_entropy(lg[li:li + 1], tg[li:li + 1]).item(),
+                               st_move=float(moving), st_rev=float(r_rev < 0.5))
             for k, v in rec.items():
                 agg.setdefault(k, []).append(v)
         scaler.unscale_(opt)
