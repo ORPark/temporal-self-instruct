@@ -871,3 +871,25 @@ held-out MVBench, base, 장면별 판독 → 식 연산자 합성 vs 직접 답:
 - 판정: 규칙이 명백히 깨진 경우가 아니므로 수정하지 않는다. τ = 0.1을 그대로 쓴다.
 - 예산: `match_frac.py` 결과 tsi_frac = 0.45(aux 459개, 기준 446)다. 0.40은 409개로 기준에서 더 멀다. F는 영상 수가 많아(705) 고유 영상당 반복이 R보다 적다.
 - 큐: train_tsip_f(--tsi_unit slot --tsi_ground_min 0.1 --tsi_frac 0.45, 나머지는 tsi_norev와 같음), eval_tsip_f(orig, rev), dev_tsip_f. 기술용으로 probe_r, probe_f를 추가한다. 판정 기준과 예측은 사전 등록 그대로다.
+
+### 14단계 F 판정 (seed 1234, 2026-11-29 11:01): 미달, macro는 유의하게 하락
+`judge_comp.py --pair tsip_f:tsi_norev --pair tsip_f:tsip_r --pair tsip_f:lm --dev tsip_f_dev:tsi_norev_dev --dev tsip_f_dev:tsip_r_dev` → `outputs/judge/stage14_f_s1234.json`. F는 64분 학습했고 최대 메모리는 4.44GB, 건너뛴 step은 0개다. `count_aux.py` 결과 TSI QA는 459개(창 31개 불일치 0)다.
+| 지표 | tsi_norev | R | F | F − tsi_norev [95% CI] | F − R [95% CI] |
+|---|---|---|---|---|---|
+| macro | 48.65 | 49.17 | 47.87 | −0.79 [−1.55, −0.02] | −1.31 [−2.22, −0.38] |
+| **홀수 moved hit v2 (전체, 판정 지표)** | 26.4 | 27.7 | 27.2 | **+0.83 [−0.37, +2.08]** | −0.46 [−1.50, +0.58] |
+| 홀수 σ 전체 v2 | 38.1 | 40.0 | 38.9 | +0.83 [−0.58, +2.16] | −1.12 [−2.28, +0.08] |
+| 홀수 moved hit v2 (움직임) | 11.5 | 13.1 | 13.2 | +1.67 [−0.26, +3.43] | +0.09 |
+| 홀수 σ 움직임 v2 | 26.9 | 31.3 | 29.1 | +2.20 [+0.09, +4.40] | −2.20 |
+| 짝수 유지 | 85.3 | 84.7 | 85.0 | −0.28 [−1.23, +0.66] | +0.25 |
+| NExT-QA dev | 75.9 | 76.1 | 75.4 | −0.52 [−1.39, +0.36] | −0.67 [−1.45, +0.10] |
+| TC MC / YN / CM | 69.18 / 73.50 / 81.24 | 69.81 / 74.24 / 80.57 | 68.73 / 73.71 / 81.10 | | |
+| Vino T / V / G | 50.4 / 22.6 / 12.6 | 52.6 / 22.8 / 13.4 | 46.8 / 22.2 / 12.4 | | |
+| TOMATO | 31.06 | 30.80 | 30.12 | | |
+- 사용 개선(moved hit ≥ +3, CI 하한 > 0) 미달, 성능 개선 미달이다. macro는 CI 전체가 0 아래다. 안전 조건(짝수 −0.28, dev −0.52)은 통과한다. F는 seed 1234에서 미달로 확정하고 seed 2는 돌리지 않는다.
+- 예측 대조: moved hit +0~3은 맞았다. macro ±0.5는 틀렸다(−0.79). "Vinoground text는 그대로이거나 내려간다"는 맞았다(50.4 → 46.8). "변화는 TC order·attribute_change에서 먼저 보인다"는 틀렸다. TC yn/order moved hit은 −8문항(+16 −24)이다.
+- moved hit 순증 +20문항의 출처: TC mc/direction +9(+14 −5), yn/attribute_change +7(+17 −10), yn/direction +4, TOMATO direction +4다. R의 출처(mc/direction +9, yn/attribute_change +7, yn/direction +6)와 거의 같다. R과 F는 rng 흐름이 다르고 같은 것은 τ = 0.1 grounding 필터뿐이다. 따라서 이 작은 이득은 입도가 아니라 필터 쪽에서 오는 것으로 보인다(사후 해석).
+- Vinoground text 하락: 문항 단위 원본 정확도는 70.7 → 69.2다(이득 20, 손실 35, 대부분 action·object의 "A before B" 캡션 쌍). Vinoground text는 반쪽 단위 TSI 형식과 가장 비슷한 과제이고, F는 그 굵은 쌍을 slot 쌍으로 바꾸었다.
+- 학습 관찰: QA 판단 손실은 1–50 / 51–100 / 101–150 구간에서 F 0.672 / 0.425 / 0.324, R 0.425 / 0.199 / 0.071, tsi_norev 0.669 / 0.294 / 0.285다. slot 쌍 과제는 끝까지 잘 풀리지 않는다. 라벨 판독에서 본 경계 사례(초점만 다른 인접 slot 쌍)와 2프레임 slot의 적은 정보량 때문으로 보인다.
+- 입도 가설(전이를 막는 것은 과제 입도다)은 이 설정에서 지지되지 않는다. F − R은 moved hit −0.46, macro −1.31이다.
+- probe_f(R, F의 영상 순서 성분)는 실행 중이고 기술용으로만 추가한다.
