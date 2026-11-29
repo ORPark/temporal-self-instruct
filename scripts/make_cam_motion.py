@@ -8,7 +8,8 @@ Design (fixed before any training result):
     the signal it can learn to read. Under slot reversal the move reverses exactly.
   - One family per video (pan / tilt / zoom, chosen by a hash of the video id), and both directions of
     that family are encoded from the same frames, so the two classes share all static content.
-  - Window geometry, on a frame loaded at 2x the usual pixel budget, resized to the usual size:
+  - Window geometry (frames are loaded with a 2x pixel budget, but NExT-QA frames were stored at 360^2, so in
+    practice the window is cut from the usual-size frame and upscaled back; same processing for both directions):
       pan / tilt: window 0.7 x 0.7 of the frame, offset moving linearly 0 -> 0.3 of the frame over the
                   4 slots (pan right: window moves right = camera turns right; tilt down: window moves down);
       zoom: centred window, side 1.0 -> 0.6 of the frame over the 4 slots (zoom in), reversed for zoom out.
