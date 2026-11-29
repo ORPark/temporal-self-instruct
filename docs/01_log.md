@@ -1005,3 +1005,66 @@ held-out MVBench, base, 장면별 판독 → 식 연산자 합성 vs 직접 답:
 
 ### 15단계 M 구현 정정 (2026-11-29 13:30, M 학습 전)
 `make_cam_motion.py`의 설명("평소의 2배 화소 예산으로 읽는다")은 실제 동작과 다르다. NExT-QA 프레임은 추출 단계에서 이미 360² 화소(`VTC_MAXPIX=129600`)로 저장되었다. 그래서 2배 예산으로 읽어도 같은 크기가 나오고(예: 480×256), 창(0.7배, zoom은 최소 0.6배)을 잘라 원래 크기로 **확대**하게 된다. 두 방향에 같은 처리를 하므로 라벨이나 방향 단서에는 영향이 없다. 다만 합성 영상은 원본보다 약간 흐리다(원본 NExT-QA 영상과 구분되는 정적 단서). 이 단서는 방향과 무관하므로 설계는 그대로 둔다. 기록만 남긴다.
+
+## 16단계 ST-0: 상태를 글로 꺼내 주면 LLM이 스스로 잇는가 (2026-11-29 15:03, 결과 전 사전 등록)
+
+### 동기 (사용자 제안)
+- 같은 Qwen3.5-2B는 프레임 한 장씩 박스 grounding으로 대상 위치를 읽는다. 그 판독을 고정된 식(연산자)으로 이으면 직접 답보다 훨씬 높다.
+  - KTH 71.19 → 93.21, TOMATO 방향 31.51 → 65.01, MVBench moving_direction 46.50 → 74.00이다(자매 저장소 기록).
+- 잇는 일을 모델 안(단일 forward)에 학습시키려는 시도는 실패했다. comp_v2는 seed 2에서 재현되지 않았고, 14단계 G는 서술 형식 밖으로 옮겨 가지 않았다.
+- 사용자 제안은 그 중간 단계다. 프레임별 상태를 글로 적어 문맥에 두고, 모델이 그 글을 보며 직접 잇게 한다.
+  - 이 방식은 학습한 것을 단일 forward로 옮길 필요가 없다. 추론할 때 상태가 실제로 문맥에 있기 때문이다.
+- 위험: T3(arXiv 2410.06166)는 GPT-4o 프레임 캡션을 글로 줘도 Qwen2-7B급 LLM이 순서 문제를 많이 틀린다고 보고했다. 좌표는 캡션보다 단순하지만, 2B가 이을 수 있는지는 재 봐야 안다.
+- ST-0은 학습 없이 재는 진단이다. 결과에 따라 ST-1(학습)의 갈래를 정한다.
+
+### 방법 (`scripts/state_trace.py`, 학습 없음, 베이스 모델)
+- **상태 판독**은 새로 하지 않고 자매 저장소의 기존 판독을 그대로 쓴다.
+  - MoDirect: `outputs/unified/base/modirect_ground8.jsonl`. MVBench: `outputs/unified/phase6/base/mvbench_ground8.jsonl`.
+  - 판독 방법: 균등 8프레임에서 한 장씩 `Locate the {subject} in this image and output its bounding box in JSON format.`를 묻는다(greedy, 최대 48토큰, 0–1000 좌표). subject는 질문의 명사구다(`modirect.subject`, `mvbench.mv_subject`).
+- **상태 글 형식**: 박스 중심과 √넓이를 1000으로 나누고, 소수 둘째 자리까지 적는다.
+  ```
+  Positions of the {subject} in each frame (x: 0 = left edge, 1 = right edge; y: 0 = top edge, 1 = bottom edge; size: box side relative to the image):
+  Frame 1: x=0.97, y=0.64, size=0.02
+  ...
+  Frame 8: not visible
+  ```
+  - 박스가 없거나, 비었거나, 이미지의 90% 이상(모델의 "못 찾음" 응답, motion_labels v2 규칙)이면 `not visible`로 적는다. 보간하지 않는다. 모델이 읽은 그대로를 준다.
+  - 제안 때 적은 프레임별 초(예: `Frame 1 (0.4s)`)는 뺐다. 캐시 특징에는 slot 시각만 있고 프레임별 시각이 없기 때문이다. 영상 부분의 slot 시각 표기는 그대로다.
+- **프롬프트**: 시스템 프롬프트 없음, thinking 끔, 8프레임(4 slot, slot마다 `<t seconds>`)이다. user 메시지는 [영상, 텍스트]이고, 텍스트는 `{상태 글}\n{질문}\n{보기}\nAnswer with the option's letter from the given choices directly.`이다. 채점은 보기 글자의 log-likelihood 최댓값이다. 배치는 16(기본값)이다.
+- **조건** (같은 문항, 같은 채점):
+
+| 조건 | 입력 | 묻는 것 |
+|---|---|---|
+| D | 영상 + 질문 | 기준. 다시 계산해서 저장된 직접 답과 일치하는지 확인한다 |
+| **T** | 영상 + 상태 글 + 질문 | **주 조건: LLM이 자기 판독을 이어 쓰는가** |
+| Trev | 상태 글의 행을 거꾸로(프레임 번호 1–8은 그대로) | σ 반응: 답이 반대 방향으로 바뀌는가 |
+| Tshuf | 행을 섞음(문항마다 crc32(qid) seed로 고정한 비항등 순열 3개, 평균) | 이득이 순서에서 오는가 |
+| Tonly | 상태 글 + 질문, 영상 없음(텍스트만) | 글만으로 잇는 능력 |
+| O | 같은 판독에 고정 연산자(자매 저장소 기록값) | 참고 상한. O는 보간하고 90% 박스를 결측 처리하지 않는다는 점이 T와 다르다 |
+
+- **문항**:
+  - 주 판정: MoDirect 실사 KTH 899(보기 2개, Right/Left) + TOMATO 방향 403(보기 3–7개, 대부분 "Upwards then leftwards." 같은 두 단계)을 합친 1,302문항이다.
+  - 독립 재현: MVBench moving_direction 200문항(CLEVRER 합성, 보기 4개, 정지와 대각선 포함)이다.
+- **통계**: 영상 단위 군집 bootstrap 2,000회, 95% CI(`unified/analyze.boot`)다.
+
+### 판정 기준 (결과 전 고정)
+- **H16a (주)**: KTH+TOMATO 합산에서 T − D의 CI 하한 > 0이고 T − Tshuf의 CI 하한 > 0이면 "LLM이 글로 된 자기 상태를 이어 쓴다"로 판정한다.
+- **H16b (재현)**: MVBench moving_direction에서 T − D의 CI 하한 > 0이다.
+- **H16c (글만으로)**: 합산에서 Tonly − D의 CI 하한 > 0이다.
+- **ST-1 갈래**(합산 기준):
+  - T ≥ O − 5이면 ST-1a로 간다. 잇기는 되므로, 모델이 영상에서 상태 글을 스스로 쓰게 학습한다.
+  - 그렇지 않으면 ST-1b로 간다. 상태 글 + 영상 → 방향 답으로, 잇기 자체를 학습한다.
+  - H16a가 미달이면 실패 문항을 읽고 ST-1b로 간다.
+- 기술용: 격차 회복률 (T − D)/(O − D), σ 반응(σ 짝이 있는 문항에서 pred(Trev) = σ(pred(T))), 도메인별 값, 평균 보이는 프레임 수.
+
+### 결과 전 예측
+- KTH: T 85–93, Tshuf 50–65, Tonly는 T의 ±5 안, σ 반응 ≥ 70%다.
+- TOMATO: T 40–55(D 31.5, O 65.0)다. 손이나 물체를 못 찾는 프레임이 많고, 두 단계 방향은 꺾이는 지점을 스스로 찾아야 해서 어렵다.
+- H16a: 통과한다(약 75%). 갈래: T < O − 5로 ST-1b(약 65%)다.
+- MVBench: T 55–65(D 46.5, O 74.0)이고, H16b 통과는 약 60%다. y축이 아래로 커지는 화면 좌표라 "up"과 헷갈릴 위험이 있다.
+- H16c: 통과한다(약 65%).
+
+### 실행
+- 큐에서 지금 실행 중인 `eval_tsn_s1` 바로 뒤에 `st0_modirect`, `st0_mvbench`를 넣는다. 15단계는 약 1시간 늦어진다(추정).
+- 판정 `python scripts/state_trace.py analyze --out outputs/judge/stage16_st0.json`는 CPU에서 한다.
+- 스모크 테스트는 GPU가 15단계에 쓰이고 있어 CPU(bf16)에서 2문항으로 하고, 출력은 scratchpad에 둔다.
