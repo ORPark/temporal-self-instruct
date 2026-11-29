@@ -1090,3 +1090,25 @@ held-out MVBench, base, 장면별 판독 → 식 연산자 합성 vs 직접 답:
 - **영상이 있으면 좌표 순서를 거의 무시한다.** 행을 거꾸로 해도 KTH 92.66%, TOMATO 88.65%가 같은 답이다. 판독이 맞는(O 정답) KTH 838문항에서 T와 Trev의 정답 쪽 margin 차이는 평균 −0.07이고, 정답 쪽으로 움직인 문항은 42.8%뿐이다. 좌표 글은 순서 정보로 쓰이지 않고, 영상 답을 흐리는 잡음으로 작용한다(같은 838문항에서 D 73.0 → T 63.7).
 - **MVBench에서만 부분적으로 읽는다.** Trev에서 같은 답은 63.55%이고, T − Tshuf는 +7.67이다. CLEVRER는 합성 영상이라 박스 8개가 모두 보이고 궤적이 매끄럽다. 실패 예시(moving_direction1)를 보면, 정답 "Down and to the right"에 대해 T는 "Up and to the right"를 골랐다. 가로는 맞고 세로가 틀렸다. 사전 예측의 y축 방향 위험(화면 좌표는 아래로 커진다)과 맞는다.
 - 읽기: 2B는 같은 판독을 고정된 식으로 이으면 +25.2점을 얻지만, 그 판독을 글로 받아서는 잇지 못한다. 이는 T3(arXiv 2410.06166)의 "글로 줘도 LLM이 못 잇는다"와 같은 방향이다. 병목은 "지각"도 "상태의 형식"도 아닌 **LLM의 잇기**이고, 상태를 문맥에 꺼내 놓는 것만으로는 풀리지 않는다. 사전 등록 갈래대로 ST-1b(잇기 학습)가 다음이다.
+
+### 16단계 ST-0b 사전 등록 (2026-11-29 17:00, 진단, 결과 전)
+- **이유**: ST-0은 보기 글자를 바로 답하게 했다. 사용자 제안에는 "어떻게 움직였는지 먼저 말하고 답하기"(추론 단계)가 있었는데, 이 부분은 아직 재지 않았다. ST-0의 실패가 "추론할 자리가 없어서"인지, "글로 된 좌표를 잇지 못해서"인지를 가른다. 결과에 따라 ST-1의 학습 목표가 달라진다.
+- **방법** (`scripts/state_trace_reason.py`, 학습 없음, 베이스): 질문의 마지막 줄 `Answer with the option's letter from the given choices directly.`를 아래 지시로 바꾼다.
+  - 좌표 글이 있을 때: `First, use the positions above to say in one sentence how the {subject} moves (compare the first and last visible frames, and check whether the direction changes in between). Then answer with the option's letter.`
+  - 좌표 글이 없을 때: `First, say in one sentence how the {subject} moves in the video. Then answer with the option's letter.`
+  - greedy로 최대 64토큰을 생성하고 thinking은 끈다. 이어서 `\nAnswer:`를 붙이고, 보기 글자를 {"A", " A"}의 logsumexp로 채점한다. 생성문은 모두 저장한다.
+- **조건**:
+  - R: 영상 + 좌표 글 + 추론
+  - Rrev: 좌표 행 역순 + 추론
+  - R0: 영상 + 추론, 좌표 없음(CoT만)
+  - D와 T는 ST-0 기록을 쓴다.
+- **문항**: KTH 120과 TOMATO 120은 qid 정렬 목록에서 random.Random(16)으로 뽑는다. MVBench MD는 200문항 전부다. 생성 비용 때문에 부분 표본으로 한다.
+- **판정**:
+  - **H16d (주)**: KTH+TOMATO 240문항에서 R − D의 CI 하한 > 0이고 R − Rrev의 CI 하한 > 0이면 "추론 단계가 있으면 자기 좌표를 이어 쓴다"로 판정한다.
+  - **H16e**: R − R0의 CI 하한 > 0이면, 좌표 글이 CoT만 쓴 것보다 더 낫다는 뜻이다.
+  - MVBench R − D는 기술용 재현으로 본다.
+- **다음 갈래**:
+  - H16d 통과: ST-1a′로 간다. 사용자 제안 전체(좌표 글 쓰기 + 추론 문장 + 답)를 학습 목표로 삼고, 모델이 스스로 쓰게 한다.
+  - H16d 미달: 사전 등록한 ST-1b(잇기 학습)로 간다.
+- **예측**: KTH R 75–90(첫·끝 x 비교를 시키면 할 것), TOMATO R 30–45(두 단계라 꺾이는 지점을 찾기 어렵다), MVBench R 50–65다. R0 ≈ D(±5)다. H16d 통과는 약 50%로 본다.
+- **실행**: 큐에서 `train_cam_s1` 뒤에 `st0b_modirect`, `st0b_mvbench`를 넣는다(추정 약 1시간). CPU 스모크(1문항, MVBench)로 생성과 채점 경로를 먼저 확인한다.
