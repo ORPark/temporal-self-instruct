@@ -1,0 +1,169 @@
+{
+ "rules": "pre-registered in docs/01_log.md stage 16 (2026-11-29)",
+ "modirect/KTH": {
+  "n": 899,
+  "D_matches_stored": 99.44,
+  "mean_visible_frames": 6.88,
+  "D": 71.75,
+  "T": 63.18,
+  "Trev": 64.07,
+  "Tshuf": 66.33,
+  "Tonly": 54.17,
+  "O": 93.21,
+  "T-D": -8.57,
+  "ci_T-D": [
+   -10.9,
+   -6.23
+  ],
+  "T-Tshuf": -3.15,
+  "ci_T-Tshuf": [
+   -4.75,
+   -1.52
+  ],
+  "Tonly-D": -17.58,
+  "ci_Tonly-D": [
+   -21.47,
+   -13.68
+  ],
+  "T-Tonly": 9.01,
+  "ci_T-Tonly": [
+   4.67,
+   13.13
+  ],
+  "O-D": 21.46,
+  "ci_O-D": [
+   18.24,
+   24.58
+  ],
+  "gap_recovered_(T-D)/(O-D)": -0.399,
+  "sigma_n": 899,
+  "sigma_T_vs_Trev": 7.34,
+  "Trev_same_answer_as_T": 92.66
+ },
+ "modirect/TOMATO": {
+  "n": 403,
+  "D_matches_stored": 99.75,
+  "mean_visible_frames": 7.37,
+  "D": 31.51,
+  "T": 32.51,
+  "Trev": 30.52,
+  "Tshuf": 31.35,
+  "Tonly": 23.57,
+  "O": 65.01,
+  "T-D": 1.0,
+  "ci_T-D": [
+   -1.99,
+   3.97
+  ],
+  "T-Tshuf": 1.16,
+  "ci_T-Tshuf": [
+   -0.33,
+   2.65
+  ],
+  "Tonly-D": -7.94,
+  "ci_Tonly-D": [
+   -13.15,
+   -2.48
+  ],
+  "T-Tonly": 8.94,
+  "ci_T-Tonly": [
+   3.72,
+   14.14
+  ],
+  "O-D": 33.5,
+  "ci_O-D": [
+   27.3,
+   40.2
+  ],
+  "gap_recovered_(T-D)/(O-D)": 0.03,
+  "sigma_n": 185,
+  "sigma_T_vs_Trev": 2.16,
+  "Trev_same_answer_as_T": 88.65
+ },
+ "modirect/KTH+TOMATO": {
+  "n": 1302,
+  "D_matches_stored": 99.54,
+  "mean_visible_frames": 7.03,
+  "D": 59.29,
+  "T": 53.69,
+  "Trev": 53.69,
+  "Tshuf": 55.5,
+  "Tonly": 44.7,
+  "O": 84.49,
+  "T-D": -5.6,
+  "ci_T-D": [
+   -7.45,
+   -3.76
+  ],
+  "T-Tshuf": -1.81,
+  "ci_T-Tshuf": [
+   -2.92,
+   -0.77
+  ],
+  "Tonly-D": -14.59,
+  "ci_Tonly-D": [
+   -17.51,
+   -11.75
+  ],
+  "T-Tonly": 8.99,
+  "ci_T-Tonly": [
+   5.91,
+   12.14
+  ],
+  "O-D": 25.2,
+  "ci_O-D": [
+   22.27,
+   28.11
+  ],
+  "gap_recovered_(T-D)/(O-D)": -0.222,
+  "sigma_n": 1084,
+  "sigma_T_vs_Trev": 6.46,
+  "Trev_same_answer_as_T": 91.97
+ },
+ "mvbench/moving_direction": {
+  "n": 200,
+  "D_matches_stored": 100.0,
+  "mean_visible_frames": 8.0,
+  "D": 46.5,
+  "T": 52.5,
+  "Trev": 38.0,
+  "Tshuf": 44.83,
+  "Tonly": 30.5,
+  "O": 74.0,
+  "T-D": 6.0,
+  "ci_T-D": [
+   -2.0,
+   14.0
+  ],
+  "T-Tshuf": 7.67,
+  "ci_T-Tshuf": [
+   3.33,
+   12.17
+  ],
+  "Tonly-D": -16.0,
+  "ci_Tonly-D": [
+   -27.0,
+   -5.5
+  ],
+  "T-Tonly": 22.0,
+  "ci_T-Tonly": [
+   12.0,
+   32.0
+  ],
+  "O-D": 27.5,
+  "ci_O-D": [
+   20.0,
+   35.0
+  ],
+  "gap_recovered_(T-D)/(O-D)": 0.218,
+  "sigma_n": 107,
+  "sigma_T_vs_Trev": 9.35,
+  "Trev_same_answer_as_T": 63.55
+ },
+ "verdict": {
+  "H16a_primary_pass": false,
+  "H16c_text_only_beats_direct": false,
+  "branch": "ST-1b (learn to compose from the trace)",
+  "H16b_mvbench_pass": false
+ }
+}
