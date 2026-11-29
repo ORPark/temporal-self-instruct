@@ -113,6 +113,61 @@ def tsi_slot_pairs(x, tau):
             and lp[j][j] - max(lp[j][k] for k in range(i + 1)) > tau]
 
 
+CAM_PH = {"pan_left": "moves to the left", "pan_right": "moves to the right", "tilt_up": "moves up",
+          "tilt_down": "moves down", "zoom_in": "zooms in", "zoom_out": "zooms out"}          # MC options
+CAM_BASE = {"pan_left": "move to the left", "pan_right": "move to the right", "tilt_up": "move up",
+            "tilt_down": "move down", "zoom_in": "zoom in", "zoom_out": "zoom out"}             # yes/no questions
+CAM_PARTNER = {"pan_left": "pan_right", "pan_right": "pan_left", "tilt_up": "tilt_down", "tilt_down": "tilt_up",
+               "zoom_in": "zoom_out", "zoom_out": "zoom_in"}
+MC_TAIL = "Answer with the option's letter from the given choices directly."
+
+
+def cam_qa(var, r_fmt, r_side):
+    """Stage 15 M question for a synthetic camera move; the distractor is always the time-reversed move."""
+    other = CAM_PARTNER[var]
+    if r_fmt < 0.5:
+        asked = var if r_side < 0.5 else other
+        return f"Does the camera {CAM_BASE[asked]} in this video?\nAnswer yes or no.", ("yes" if asked == var else "no")
+    a_, b_ = (var, other) if r_side < 0.5 else (other, var)
+    q = (f"How does the camera move in this video?\nA. The camera {CAM_PH[a_]}.\nB. The camera {CAM_PH[b_]}.\n" + MC_TAIL)
+    return q, ("A" if a_ == var else "B")
+
+
+SP_OPP = {"left": "right", "right": "left", "up": "down", "down": "up"}
+_IRREG_PL = {"men", "women", "people", "children", "kids", "police", "cattle", "sheep", "fish", "geese", "mice", "teeth", "feet"}
+
+
+def _plural(subj):
+    """head noun = last word before the first preposition / participle ('boy in a blue shirt' -> boy, 'group of kids' -> group)"""
+    w = subj.lower().split()
+    for k, t in enumerate(w):
+        if t in ("in", "on", "with", "of", "at", "wearing", "holding", "near", "from", "by") and k > 0:
+            w = w[:k]; break
+    h = w[-1]
+    return h in _IRREG_PL or (h.endswith("s") and not h.endswith("ss") and h not in ("bus", "glass", "dress"))
+
+
+def sp_qa(subj, item, r_fmt, r_side):
+    """Stage 15 S question from one spatial item: ("bind", when, axis, value) or ("move", axis, value)."""
+    s = f"the {subj}"
+    be, do = ("are", "Do") if _plural(subj) else ("is", "Does")
+    if item[0] == "bind":
+        _, when, axis, val = item
+        if axis == "x":
+            return (f"At the {when} of the video, {be} {s} on the left side or the right side of the frame?\n"
+                    "Answer left or right."), val
+        return (f"At the {when} of the video, {be} {s} in the upper part or the lower part of the frame?\n"
+                "Answer upper or lower."), val
+    _, axis, val = item
+    ph = lambda d: f"to the {d}" if d in ("left", "right") else d
+    other = SP_OPP[val]
+    if r_fmt < 0.5:
+        asked = val if r_side < 0.5 else other
+        return f"{do} {s} move {ph(asked)} in this video?\nAnswer yes or no.", ("yes" if asked == val else "no")
+    a_, b_ = (val, other) if r_side < 0.5 else (other, val)
+    return (f"Which way does {s} move in this video?\nA. {ph(a_)}\nB. {ph(b_)}\n" + MC_TAIL), ("A" if a_ == val else "B")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", required=True)
@@ -149,6 +204,15 @@ def main():
                          "--unit slot, tau = --tsi_ground_min); one extra rng.random() per aux sample picks the pair")
     ap.add_argument("--motion_path", default=None, help="jsonl {vid, subject, dirs}: motion QA replaces event QA for TSI aux samples")
     ap.add_argument("--motion_share", type=float, default=0.5, help="P(motion QA | TSI aux sample on a labelled video)")
+    ap.add_argument("--exclude_dev", type=int, default=0,
+                    help="stage 15: train only on the 810 videos of seed 1234's first 1200 rows (disjoint from nextqa_dev, "
+                         "all in the TSI caption pool), so every seed has a clean dev and full TSI caption coverage")
+    ap.add_argument("--cam_lam", type=float, default=0.0, help="stage 15 M: synthetic camera-motion QA weight (own rng stream)")
+    ap.add_argument("--cam_frac", type=float, default=0.4)
+    ap.add_argument("--cam_meta", default="outputs/tsi/cam_motion.jsonl")
+    ap.add_argument("--sp_lam", type=float, default=0.0, help="stage 15 S: spatial-state self-instruct QA weight (own rng stream)")
+    ap.add_argument("--sp_frac", type=float, default=0.8)
+    ap.add_argument("--sp_path", default="outputs/tsi/spatial_labels.jsonl")
     ap.add_argument("--swap_lam", type=float, default=0.0, help="caption-free half-swap ordering control weight")
     ap.add_argument("--swap_frac", type=float, default=0.5)
     ap.add_argument("--gc", type=int, default=1, help="gradient checkpointing")
@@ -187,6 +251,23 @@ def main():
     sched = torch.optim.lr_scheduler.LambdaLR(opt, lambda s: min(1.0, (s + 1) / warm) * (0.1 + 0.9 * 0.5 * (1 + math.cos(math.pi * min(1.0, s / total)))))
     scaler = torch.amp.GradScaler("cuda", init_scale=32.0, growth_interval=100, enabled=(m.dtype == torch.float16))
     rows = load_nextqa(a.seed)
+    if a.exclude_dev:
+        pool = {v for v, _, _ in load_nextqa(1234)[:1200]}
+        rows = [r for r in rows if r[0] in pool]
+        print(f"exclude_dev: {len(rows)} rows on {len(pool)} pool videos", flush=True)
+    cam_rng, sp_rng = random.Random(a.seed + 101), random.Random(a.seed + 202)   # stage 15 streams; the main rng is untouched
+    cam, sp = {}, {}
+    if a.cam_lam > 0:
+        for l in open(a.cam_meta, encoding="utf-8"):
+            x = json.loads(l); cam[x["vid"]] = x["variants"]
+        print(f"camera-motion videos: {len(cam)}", flush=True)
+    if a.sp_lam > 0:
+        for l in open(a.sp_path, encoding="utf-8"):
+            x = json.loads(l)
+            its = [("bind",) + tuple(b) for b in x["bind"]] + [("move",) + tuple(mv) for mv in x["move"]]
+            if its:
+                sp[x["vid"]] = (x["subject"], its)
+        print(f"spatial-state videos: {len(sp)}, items {sum(len(v[1]) for v in sp.values())}", flush=True)
     tsi = {}
     if a.tsi_lam > 0:
         def _norm(t):
@@ -454,6 +535,29 @@ def main():
                     rec.update(pref=dpo.item(), pref_margin=margin.item(), pref_acc=float(pw.item() > pl_.item()),
                                ref_acc=float(ref[0].item() > ref[1].item()))
                 scaler.scale(gterm / a.accum).backward()
+            # Stage 15 auxiliaries: own rng streams (draws: 1 gate, then 3 when the gate opens), separate
+            # backward after the main one (memory). The main rng, LM rows and TSI QA stay as in the baseline.
+            if a.cam_lam > 0 and vid in cam and cam_rng.random() < a.cam_frac:
+                r_var, r_fmt, r_side = cam_rng.random(), cam_rng.random(), cam_rng.random()
+                vs = cam[vid]; var = vs[min(int(r_var * len(vs)), len(vs) - 1)]
+                cq, cans = cam_qa(var, r_fmt, r_side)
+                enc_c = load_feats(MODEL_TAG, "nextqa_cam", f"{vid}__{var}", 8)
+                bc = m.build(enc_c, cq, order=list(range(enc_c["grid"][0])), answer=cans)
+                ids_c = bc["input_ids"]; plc = bc["prompt_len"]
+                hc = fwd([ids_c], [bc["feats"]], [list(bc["grid"])])
+                cl = F.cross_entropy((hc[0, plc - 1:len(ids_c) - 1] @ W.T).float(), torch.tensor(ids_c[plc:], device=dev))
+                scaler.scale(a.cam_lam * cl / a.accum).backward()
+                rec.update(cam=cl.item())
+            if a.sp_lam > 0 and vid in sp and sp_rng.random() < a.sp_frac:
+                r_it, r_fmt, r_side = sp_rng.random(), sp_rng.random(), sp_rng.random()
+                subj, its = sp[vid]
+                sq_, sans = sp_qa(subj, its[min(int(r_it * len(its)), len(its) - 1)], r_fmt, r_side)
+                bsp = m.build(enc, sq_, order=list(range(T)), answer=sans)
+                ids_p = bsp["input_ids"]; plp = bsp["prompt_len"]
+                hp = fwd([ids_p], [bsp["feats"]], [list(bsp["grid"])])
+                spl = F.cross_entropy((hp[0, plp - 1:len(ids_p) - 1] @ W.T).float(), torch.tensor(ids_p[plp:], device=dev))
+                scaler.scale(a.sp_lam * spl / a.accum).backward()
+                rec.update(sp=spl.item())
             for k, v in rec.items():
                 agg.setdefault(k, []).append(v)
         scaler.unscale_(opt)

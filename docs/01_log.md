@@ -925,3 +925,80 @@ held-out MVBench, base, 장면별 판독 → 식 연산자 합성 vs 직접 답:
   - (a) grounding 필터의 강도를 바꾸는 독립 사전 등록. τ 0.2/0.3, 영상 수가 줄어드는 대가가 있고, 두 seed로 처음부터 등록한다.
   - (b) 질문 형식 확장. 방향·속성 변화형 QA를 자기 캡션에서 만든다.
   - (c) 14단계를 여기서 닫고 논문 쪽 서술로 넘어간다.
+
+## 15단계 — 병목 분석과 움직임 영역으로의 TSI 확장, 사전 등록 (2026-11-29 12:53, 15단계 결과 보기 전)
+사용자 지시(2026-11-29): seed는 1234가 아니라 1, 2, 3으로 돌린다. 문제가 무엇인지 분석하고, 그것을 해결하는 방법으로 고도화한다.
+
+### 분석 (기존 출력만 사용, 새 학습 없음)
+**1. 실패 양상: 순서를 잘못 쓰는 것이 아니라 아예 참조하지 않는다.** 홀수 문항(v2)의 원본 답이 σ에 의해 옮겨지는 경우를 셋으로 나누었다. 역재생 답이 σ(원본)이면 moved, 원본과 같으면 stay, 그 밖이면 wrong이다.
+| 부분집합 (n) | lm moved / stay / wrong | tsi_norev | R | P |
+|---|---|---|---|---|
+| TC order (350) | 27.7 / 71.1 / 0.0 | 58.6 / 40.3 / 0.0 | 58.0 / 40.9 / 0.0 | 57.7 / 41.1 / 0.0 |
+| Vino text (140) | 30.0 / 70.0 / 0.0 | 54.3 / 45.7 / 0.0 | 54.3 / 45.7 / 0.0 | 60.7 / 39.3 / 0.0 |
+| TC attribute_change (383) | 40.7 / 57.7 / 0.3 | 50.4 / 48.3 / 0.3 | 51.7 / 47.0 / 0.5 | 47.5 / 50.9 / 0.5 |
+| TC direction (723) | 11.2 / 86.0 / 0.6 | 14.7 / 82.6 / 0.6 | 16.7 / 80.8 / 0.6 | 16.2 / 81.2 / 0.4 |
+| TC speed (116) | 11.2 / 88.8 / 0.0 | 12.1 / 87.9 / 0.0 | 18.1 / 81.9 / 0.0 | 10.3 / 89.7 / 0.0 |
+| TOMATO direction (127) | 14.2 / 43.3 / 7.1 | 18.1 / 43.3 / 3.1 | 18.9 / 40.2 / 3.9 | 13.4 / 50.4 / 7.1 |
+| TOMATO rotation (286) | 1.0 / 47.9 / 1.7 | 0.7 / 39.2 / 4.2 | 1.4 / 29.0 / 2.1 | 2.1 / 37.8 / 2.1 |
+| TOMATO velocity (186) | 2.7 / 34.4 / 3.2 | 3.2 / 36.6 / 3.2 | 4.3 / 39.8 / 6.5 | 2.7 / 36.6 / 6.5 |
+(나머지 비율은 고정점 보기.) 순서를 쓰는 경우에는 거의 항상 올바른 방향으로 쓴다(wrong이 0에 가깝다). 실패는 대부분 stay다.
+
+**2. TSI의 효과는 내용 종류에 묶여 있다.** stay는 사건·상태 내용에서는 크게 준다(TC order 71 → 40, Vino text 70 → 46, attribute 58 → 48). 움직임 내용에서는 거의 그대로다(TC direction 86 → 83, speed 89 → 88, TOMATO 변화 없음). MVBench에서도 TSI는 AS·ST의 역재생 민감도는 올렸지만 MD(움직임 방향)는 올리지 못했다(6단계).
+
+**3. 역재생 방식 때문이 아니다.** 베이스 모델을 frame 단위 역재생(slot 안 2프레임까지 뒤집음, `base_frev`)으로 봐도 TC direction stay는 88.6%에서 84.1%로 거의 같다.
+
+**4. 남은 여지는 움직임 영역에 있다.** v2 홀수 2,408문항 중 움직임 영역(TC direction·speed, TOMATO 전체)이 1,482문항(62%)이고 tsi_norev의 moved hit은 10.6%다. 사건 영역(TC order·attribute_change·action, Vino text)은 926문항이고 51.7%다. 14단계의 네 arm은 모두 사건 영역 안에서만 감독을 바꾸었다. 사건 영역의 stay는 약 40%에서 멈춘다. TC order에서 stay로 남은 문항의 원본 정답률은 58.9%로 우연(50%)에 가깝다. 이 부분은 지각의 한계일 가능성이 크다.
+
+**5. 이전 움직임 감독이 실패한 이유.** comp_v2의 방향 QA(자기 박스 판독, 289개 영상)는 판단 손실이 0.84 → 0.60 → 0.78로 학습되지 않았다. AoT(자연 영상의 정방향/역방향)도 우연 수준에 머물렀다(E2-d). 두 경우 모두 라벨이 적거나 단서가 미세했다.
+
+**6. 데이터 절차 문제.** 특징이 있는 NExT-QA 영상은 1,308개다(학습 풀 818, nextqa_dev 490). seed 1234 이외의 seed는 앞 1,200행 중 약 36%(429~439행)가 dev 영상이라 dev가 오염된다. TSI 캡션도 64%의 행에만 걸린다(그래서 seed 2의 TSI QA가 305개였다).
+
+**결론(가설)**: TSI는 LLM이 사건 내용에 대해서만 slot 순서를 읽도록 가르친다. 움직임 질문에서는 정적 내용으로 답하고 순서는 참조하지 않는다(stay). 해결하려면 답이 공간 상태(위치, 크기)의 slot 순서에 달린 감독이 필요하다. 그 라벨은 학습될 만큼 정확하고 양이 충분해야 한다.
+
+### 공통 절차 (모든 15단계 run)
+- seed 1, 2, 3. `--exclude_dev 1`: 학습 행을 seed 1234 앞 1,200행의 영상 810개로 제한한다(nextqa_dev와 겹치지 않고 모두 TSI 캡션이 있다). 학습 행 수는 7,158개 중 앞 1,200개를 쓴다.
+- 기준 tsn_s{1,2,3}: tsi_norev 레시피 그대로다. L = L_LM + 1.0 × CE(TSI 1토큰 정답 + `<|im_end|>` + 줄바꿈). TSI QA는 반쪽 캡션(Jaccard < 0.6)에서 만들고, tsi_frac 0.5, 역재생 없음. 표본 수(dry-run)는 seed 1/2/3에서 437/478/450이다.
+- 공통 학습 설정: LoRA r16/α32(dropout 0.05, LLM의 attention·MLP·linear-attention 투영), AdamW lr 1e-4, warmup 5% + cosine(최저 0.1배), 150 step × accum 8 (배치 1), fp16 GradScaler, gradient clipping 1.0, gradient checkpointing. 시스템 프롬프트 없음, thinking 끔, 8프레임 = 4 slot(2프레임씩), slot마다 `<t seconds>` 표시.
+- 새 arm은 기준 위에 보조 QA를 더한다. 새 QA는 각자 rng 흐름을 쓴다(M: seed + 101, S: seed + 202). 그래서 같은 seed에서 LM 행과 TSI QA 표본은 기준과 똑같다. 새 QA 손실은 주 backward 뒤에 따로 backward한다(메모리). 손실 가중치는 1.0, 형태는 TSI와 같은 답 토큰 CE다.
+- 평가: `eval_bench.py --perturb orig,rev`(TempCompass, Vinoground, TOMATO, 배치 16), dev는 `--benches nextqa_dev --perturb orig`.
+
+### arm M — 합성 카메라 움직임 QA (`make_cam_motion.py`, `--cam_lam 1 --cam_frac 0.4`)
+- 데이터: 학습 풀 영상 810개마다 계열 하나(pan, tilt, zoom; 영상 id의 crc32 mod 3)를 정하고, 그 계열의 두 방향을 같은 프레임으로 만든다. 프레임은 평소의 2배 화소 예산으로 읽고, slot마다 다른 창을 잘라 평소 크기로 bicubic 축소·확대한다. 창은 slot 안의 두 프레임에서 같고 slot 사이에서만 바뀐다. 그래서 움직임은 slot 순서에만 있고, slot 역재생에서는 정확히 반대 움직임이 된다. 장면 자체의 시간은 두 방향 모두 정방향이다.
+  - pan/tilt: 창은 프레임의 0.7 × 0.7이고, 오프셋이 4 slot 동안 0 → 0.3으로 선형 이동한다(pan right = 창이 오른쪽으로 = 카메라가 오른쪽으로 돈다).
+  - zoom: 중앙 창의 변 길이가 1.0 → 0.6(zoom in), 반대가 zoom out이다.
+  - 동결된 비전 인코더로 인코딩한다(`data/feats/.../nextqa_cam_f8/<vid>__<variant>.pt`). 렌더링 예시로 방향을 눈으로 확인했다(pan_right에서 장면이 왼쪽으로 흐르고, zoom_in에서 확대된다).
+- 표본: 주 표본마다 그 영상이면 확률 0.4로 하나를 더한다. 방향 1/2, 형식 1/2, 답 위치 1/2이다. 방해 보기는 항상 시간 반전된 움직임이다(정적 내용으로는 구분 불가).
+  - yes/no: `Does the camera {move to the left | move to the right | move up | move down | zoom in | zoom out} in this video?\nAnswer yes or no.`
+  - MC: `How does the camera move in this video?\nA. The camera {moves to the left …}.\nB. The camera {반대}.\nAnswer with the option's letter from the given choices directly.`
+- 벤치마크 문항·템플릿·영상은 쓰지 않는다. 카메라 문항(질문에 camera/pan/zoom이 있는 홀수 문항 365개)과 물체 움직임 문항(1,150개)을 따로 보고한다.
+
+### arm S — 위치 상태 self-instruct QA (`make_spatial_labels.py`, `--sp_lam 1 --sp_frac 0.8`)
+- 데이터: 베이스 모델이 각 프레임을 따로 보고 출력한 박스(`nextqa_ground8.jsonl`, 프롬프트 `Locate the {subject} in this image and output its bounding box in JSON format.`, subject는 모델 자신의 첫 반쪽 캡션의 명사구)를 쓴다.
+  - 박스가 이미지의 90% 이상이면 "못 찾음"으로 본다. slot 상태는 두 프레임 모두 박스가 있고 중심 차이가 축마다 0.15 이하일 때만 두 중심의 평균으로 정한다.
+  - 주어 필터: 2단어 이하이거나, 둘째·셋째 단어가 전치사인 명사구만 쓴다(19개 제외, 동사가 섞인 2개는 남음).
+- 항목:
+  - bind: 시작 slot과 끝 slot에서 x < 0.35이면 left, x > 0.65이면 right, y < 0.35이면 upper, y > 0.65이면 lower다.
+  - move: 시작·끝 slot이 모두 유효하고 |Δ축| ≥ 0.15, |Δ축| ≥ 2|Δ다른 축|이면 right/left/down/up이다.
+  - 결과는 영상 368개, bind 534(left 252 / right 154 / lower 85 / upper 43), move 60(left 24 / right 22 / down 9 / up 5)이다.
+- 표본: 그 영상이면 확률 0.8로 하나를 더하고, 항목은 고르게 뽑는다. dry-run 표본 수는 seed 1/2/3에서 423/445/456이다.
+  - bind: `At the {beginning|end} of the video, is/are the {subject} on the left side or the right side of the frame?\nAnswer left or right.` (세로는 `in the upper part or the lower part … Answer upper or lower.`)
+  - move yes/no: `Does/Do the {subject} move {to the left | to the right | up | down} in this video?\nAnswer yes or no.`
+  - move MC: `Which way does/do the {subject} move in this video?\nA. to the left\nB. to the right\nAnswer with the option's letter from the given choices directly.`
+  - 영상은 원래 순서다.
+
+### 판정 (`judge_seeds.py`, 같은 seed 기준 대비, 3 seed)
+- 묶음 추정치는 seed별 paired 차이의 평균이다. CI는 같은 문항(Vinoground는 쌍)을 모든 seed에서 함께 재표집하는 부트스트랩(2,000회)으로 구한다.
+- 사용 개선: 홀수 moved hit(v2, 전체)의 묶음 CI 하한 > 0이고, 세 seed 모두 차이 > 0.
+- 성능 개선: macro 묶음 CI 하한 > 0이고, 세 seed 모두 > 0.
+- 안전 조건: 짝수 유지 묶음 ≥ −3, dev 묶음 ≥ −1. 사용 개선으로 통과할 때는 macro 묶음 ≥ −0.5도 요구한다. 통과 = 안전 조건 + (성능 개선 또는 사용 개선).
+- 14단계의 +3pt 문턱은 단일 seed 선별용이었다. 15단계는 세 seed의 일관성(모두 양수)과 묶음 CI로 판정한다. +3 도달 여부는 함께 보고한다.
+- 미리 정한 하위 집단(기술용): 움직임 영역, 사건 영역, 카메라 문항, 물체 움직임 문항의 moved hit와 σ 반응.
+- 중간 판정은 하지 않는다. 학습 오류가 아니면 세 seed를 모두 돌린다.
+- 검증: 이 스크립트로 14단계의 R, F를 다시 계산하면 seed별 값이 judge_comp와 같다(macro +0.52 / −0.79, moved hit +1.29 / +0.83, dev +0.15 / −0.52).
+
+### 결과 전 예측
+- M 학습: 카메라 QA 판단 손실이 51–100 step 구간에서 0.3 아래로 내려간다(라벨이 구성상 정확하고 단서가 크다). 내려가지 않으면 "LLM이 slot 사이 공간 변화를 읽는 것 자체를 배우지 못한다"로 해석한다.
+- M 벤치마크: 움직임 영역 moved hit +2~5(카메라 문항 +5~10, 물체 움직임 +0~2), 홀수 전체 +1~3, 사건 영역 ±1, macro +0~1. 통과 확률은 약 40%로 본다. 이득이 카메라 문항에만 있으면 주장은 "카메라 움직임"으로 한정한다.
+- S 학습: bind는 학습된다(0.4 아래). move는 표본이 적어(60개 영상) 느리다.
+- S 벤치마크: 움직임 영역 moved hit +0~2, 홀수 전체 +0~1.5. 통과 확률은 약 15%로 본다. bind 항목의 대부분이 정지한 대상이라 시간 참조를 강제하는 감독이 적다.
+- 큐 순서: seed 1(tsn, cam, spat) → seed 2 → seed 3. run마다 train → eval → dev 순이고, 약 9 run × 3시간이다.

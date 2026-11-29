@@ -29,7 +29,18 @@ def replay(run):
         if a.get(k, 0) > 0:
             raise SystemExit(f"{run}: {k}={a[k]} also consumes the rng stream; replay not implemented")
     rows = T.load_nextqa(a["seed"])
+    if a.get("exclude_dev"):
+        pool = {v for v, _, _ in T.load_nextqa(1234)[:1200]}
+        rows = [r for r in rows if r[0] in pool]
     rng = random.Random(a["seed"] + 1)
+    cam_rng, sp_rng = random.Random(a["seed"] + 101), random.Random(a["seed"] + 202)
+    cam = {json.loads(l)["vid"] for l in open(a["cam_meta"], encoding="utf-8")} if a.get("cam_lam", 0) > 0 else set()
+    sp = set()
+    if a.get("sp_lam", 0) > 0:
+        for l in open(a["sp_path"], encoding="utf-8"):
+            x = json.loads(l)
+            if x["bind"] or x["move"]:
+                sp.add(x["vid"])
     tsi = set()
     if a.get("tsi_lam", 0) > 0:
         gm = a.get("tsi_ground_min")
@@ -54,7 +65,7 @@ def replay(run):
                 motion.add(x["vid"])
     it, per_step = 0, []
     for step in range(a["steps"]):
-        c = {"motion": 0, "tsi": 0, "tsi_vids": []}
+        c = {"motion": 0, "tsi": 0, "tsi_vids": [], "cam": 0, "sp": 0}
         for _ in range(a["accum"]):
             vid = rows[it % len(rows)][0]; it += 1
             aux = a["tsi_lam"] > 0 and vid in tsi and rng.random() < a["tsi_frac"]
@@ -67,6 +78,12 @@ def replay(run):
                     rng.random()                          # arm F: slot-pair pick
                 rng.random(); rng.random(); rng.random()  # rev, format, answer-side
                 c["tsi"] += 1; c["tsi_vids"].append(vid)
+            if vid in cam and cam_rng.random() < a["cam_frac"]:
+                cam_rng.random(); cam_rng.random(); cam_rng.random()
+                c["cam"] += 1
+            if vid in sp and sp_rng.random() < a["sp_frac"]:
+                sp_rng.random(); sp_rng.random(); sp_rng.random()
+                c["sp"] += 1
         per_step.append(c)
     return a, tsi, motion, per_step
 
@@ -80,7 +97,7 @@ def check(run, a, per_step):
     for r in logs:
         s = r["step"]
         win = per_step[prev:s]; prev = s
-        for k in ("motion", "tsi"):
+        for k in ("motion", "tsi", "cam", "sp"):
             if (sum(c[k] for c in win) > 0) != (k in r):
                 bad += 1
     return f"{len(logs)} logged windows, {bad} presence mismatches"
@@ -94,7 +111,7 @@ def phases(run, per_step, k_tokens=3, bounds=((1, 50), (51, 100), (101, 150))):
     out, prev, wins = [], 0, []
     for r in logs:
         s = r["step"]; wins.append((s, r, per_step[prev:s])); prev = s
-    for key in ("motion", "tsi"):
+    for key in ("motion", "tsi", "cam", "sp"):
         cells = []
         for lo, hi in bounds:
             num = den = 0
@@ -111,9 +128,10 @@ def phases(run, per_step, k_tokens=3, bounds=((1, 50), (51, 100), (101, 150))):
 for run in sys.argv[1:]:
     a, tsi, motion, per_step = replay(run)
     nm = sum(c["motion"] for c in per_step); nt = sum(c["tsi"] for c in per_step)
+    nc = sum(c["cam"] for c in per_step); ns = sum(c["sp"] for c in per_step)
     n = a["steps"] * a["accum"]
     print(f"{run}: samples {n} | motion QA {nm} | TSI event QA {nt} | aux total {nm + nt} | "
           f"labels {len(motion)}, overlap with TSI {len(motion & tsi)} | steps with motion {sum(c['motion'] > 0 for c in per_step)}/{a['steps']}"
-          f" | check: {check(run, a, per_step)}")
+          f" | camera QA {nc} | spatial QA {ns} | check: {check(run, a, per_step)}")
     for line in phases(run, per_step):
         print(line)
