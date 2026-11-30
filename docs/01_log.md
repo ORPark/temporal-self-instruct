@@ -1368,3 +1368,117 @@ held-out MVBench, base, 장면별 판독 → 식 연산자 합성 vs 직접 답:
   1. `judge_seeds.py --pair st_s1:tsn_s1 --pair st_s2:tsn_s2 --pair st_s3:tsn_s3 --dev st_s1_dev:tsn_s1_dev ... --out outputs/judge/stage16_st1_bench.json`
   2. `judge_st1.py --bench_json outputs/judge/stage16_st1_bench.json --out outputs/judge/stage16_st1.json`
   - 중간 판정은 하지 않는다. seed 1의 학습 곡선 예측만 따로 확인한다.
+
+## 15단계 arm O — 합성 물체 움직임 QA, 사전 등록 (2026-11-30 17:50, O 결과 보기 전)
+사용자 지시(2026-11-30): obj도 해 보자.
+
+### 동기
+- M은 세 seed에서 사용 개선과 성능 개선을 통과했다(물체 움직임 문항 moved hit +8.41). 그런데 이득이 "slot 간 공간 대응"에서 왔는지, "slot 순서를 보고 답을 바꾸는 일반 습관"에서 왔는지는 가를 수 없다. 짝수 유지도 −3.05로 문턱에 걸렸다.
+- TOMATO는 ORDO(arXiv 2611.28097)보다 크게 낮다. ORDO의 학습 데이터는 물체 움직임 기본형 6종(속도 변화, 방향, 갔다 돌아오기, 진동 횟수, 시작 순서, 움직이는 물체 수)이고, 배경은 정지 이미지 또는 절차적 질감이다. 코드와 생성기는 공개되지 않았다("will be made publicly available").
+- arm O는 M의 설계(움직임은 slot 순서에만 있고, 역재생하면 정확히 반대가 되는 짝)를 그대로 두고, 움직이는 주체를 **화면 전체에서 물체 하나로** 바꾼다. 여기에 두 가지를 더한다.
+  - **시간-짝수 정지 변형**: 짝수 유지 하락을 겨냥한다. 움직이지 않을 때는 움직임을 말하지 않도록 가르친다.
+  - **회전 계열**: TOMATO rotation(286문항, moved hit 약 1%)을 겨냥한다.
+
+### 데이터 (`scripts/make_obj_motion.py`)
+- 학습 풀 영상 810개마다 색칠한 도형 하나를 원래 프레임에 그린다. 배경 영상은 모든 변형에서 원래대로 정방향 재생된다. M과 달리 자르거나 확대하지 않으므로, 합성 영상만의 흐림 단서가 없다.
+- 계열(영상 id의 crc32 mod 4)과 두 방향: horiz(move_left / move_right), vert(move_up / move_down), scale(grow / shrink), rot(rot_cw / rot_ccw). 같은 프레임에 두 방향과 정지(`still`, 경로 중간 상태로 고정) 세 변형을 그린다. 결과는 horiz 234, scale 217, vert 193, rot 166개 영상이다.
+- 외형(id의 두 번째 해시):
+  - 색: red, blue, green, yellow
+  - 모양: circle, square, arrow (rot는 항상 arrow. 돌아가는 방향이 보이는 유일한 모양이다)
+- 기하(W, H는 프레임 폭·높이, m = min(H, W)):
+  - horiz: 중심 x가 4 slot 동안 0.2 → 0.8 W로 선형 이동한다. y는 U(0.3, 0.7) H로 고정, 크기는 U(0.16, 0.22) m이다. slot당 약 0.2 W, 4:3 영상에서 약 2.6토큰이다.
+  - vert: 중심 y가 0.2 → 0.8 H, x는 U(0.3, 0.7) W로 고정이다.
+  - scale: 크기가 0.12 → 0.36 m(grow), 중심은 각 변의 U(0.35, 0.65)로 고정이다.
+  - rot: 크기 0.30 m의 화살표, 시작 각 U(0, 360), slot당 +45도(전체 135도, 화면에서 시계 방향)다.
+- 상태는 slot 안의 두 프레임에서 같고 slot 사이에서만 바뀐다. 4배 해상도로 그린 뒤 축소하고(anti-aliasing), 검은 윤곽선을 둔다.
+- 동결된 비전 인코더로 인코딩한다(`data/feats/.../nextqa_obj_f8/<vid>__<variant>.pt`, 메타 `outputs/tsi/obj_motion.jsonl`).
+- 미리보기(영상 10개, 계열 4종)에서 방향을 눈으로 확인했다. 예: move_right는 왼쪽에서 오른쪽, rot_cw는 6시 → 7시 반 → 9시 → 10시 반이다.
+
+### 질문 (`train.py: obj_qa`)
+- yes/no (50%):
+  - 움직이는 변형: 자기 방향 또는 역방향을 묻는다(50/50). 예: `Does the green square move to the right in this video?\nAnswer yes or no.`
+  - 정지 변형: 두 방향 중 하나를 묻거나(답 no), 머무름 문구를 묻는다(답 yes), 50/50. 머무름 문구: `stay in the same place` / `stay the same size` / `keep the same orientation`
+  - 동사구: move to the left/right, move up/down, get bigger/smaller, rotate clockwise/counterclockwise
+- MC (50%): 항상 보기 3개(두 방향 + 머무름)이고 순서를 섞는다. 역방향은 항상 오답 보기에 들어간다.
+  ```
+  What happens to the green square in this video?
+  A. It moves to the right.
+  B. It does not move.
+  C. It moves to the left.
+  Answer with the option's letter from the given choices directly.
+  ```
+  머무름 보기: `It does not move.` / `Its size does not change.` / `It does not rotate.`
+- 시스템 프롬프트 없음, thinking 끔, 8프레임 = 4 slot, slot마다 `<t seconds>`. 벤치마크 영상과 문항 템플릿은 쓰지 않는다.
+
+### 학습
+- 기준 tsn_s{k}(tsi_norev 레시피)에 `--obj_lam 1.0 --obj_frac 0.4`만 더한다. 나머지 인자는 tsn과 같다: 150 step × accum 8, LoRA r16/α32(LLM만), AdamW lr 1e-4, warmup 5% + cosine, fp16, clip 1.0, `--exclude_dev 1`.
+- 표본: 주 표본마다 그 영상이면 별도 rng(`seed + 404`)로 게이트를 한 번 뽑고(확률 0.4), 열리면 4번 더 뽑는다(변형 1/3씩, 형식, 쪽, 보기 순서). 그래서 같은 seed에서 LM 행과 TSI QA는 tsn과 똑같다.
+- dry-run 표본 수: seed 1/2/3에서 475/484/517이고, 그중 정지는 166/164/174다(M은 456개).
+- 손실: L = L_LM + 1.0 · CE_TSI + 1.0 · CE_obj. CE_obj는 답 토큰 + `<|im_end|>` + 줄바꿈에 대한 CE이고, 주 backward 뒤에 따로 backward한다. 로그 키는 `obj`, `obj_move`, `obj_still`이다.
+- 예산을 tsn, cam과 같게(150 step) 둔다. 앞서 말한 500 step은 같은 예산 비교가 깨지므로 이번 arm에서는 쓰지 않는다. 학습량을 늘리는 것은 별도 실험이다.
+
+### 판정 (15단계와 같다, `judge_seeds.py --pair obj_s{k}:tsn_s{k}`, 세 seed)
+- 사용 개선: 홀수 moved hit 묶음 CI 하한 > 0이고 세 seed 모두 > 0이다.
+- 성능 개선: macro 묶음 CI 하한 > 0이고 세 seed 모두 > 0이다.
+- 안전 조건: 짝수 유지 묶음 ≥ −3, dev 묶음 ≥ −1이다. 사용 개선으로 통과할 때는 macro 묶음 ≥ −0.5도 요구한다. 통과 = 안전 조건 + (성능 개선 또는 사용 개선)이다.
+- 경계 처리(2026-11-30 사용자 원칙): 점추정이 문턱을 넘지 못했지만 CI가 문턱을 포함하면 "경계"로 보고한다. 원본 정확도 손실 같은 실질 비용을 함께 보이고, 판정은 사용자가 한다. 규칙 그대로의 결과도 함께 기록한다.
+- 미리 정한 기술용 비교:
+  - O − cam(같은 seed): 물체 움직임 문항, 카메라 문항, 짝수 유지, TOMATO 차원별 moved hit(특히 rotation, direction)
+  - 학습 곡선: `obj_move`와 `obj_still`의 판단 손실(창 평균 × 3), 1–50 / 51–100 / 101–150 step
+
+### 결과 전 예측
+- 학습: 움직임 문항의 판단 손실은 101–150 step에 0.35–0.55다(M 0.477과 비슷). 정지 문항은 0.3 아래로 더 빨리 내려간다.
+- 벤치마크(O − tsn):
+  - 물체 움직임 문항 moved hit +6~12 (cam +8.41)
+  - 카메라 문항 +3~8 (cam +11.87보다 작다)
+  - 홀수 전체 +5~9
+  - TOMATO rotation moved hit +1~4
+  - 짝수 유지 −2.5~0 (정지 변형 덕분에 cam의 −3.05보다 낫다)
+  - macro +0.5~1.5
+- 통과 확률은 약 65%로 본다.
+- O − cam(기술용): 물체 움직임 +0~3, 짝수 유지 +1~3이다. 물체 움직임 문항에서 O가 cam보다 크지 않으면, 15단계의 이득은 "공간 대응의 주체"보다 "slot 순서를 보는 습관"에 가깝다는 쪽(읽기 b)으로 기운다.
+
+### 실행
+- 큐에서 `dev_spat_s3` 뒤에 넣는다: `obj_motion`(GPU 인코딩, 2,430개 변형, 약 25분 추정), 그다음 seed 1, 2, 3마다 train → eval → dev(seed당 약 3.2시간, 총 약 10시간).
+- 스모크: CPU bf16, 영상 4개를 별도 저장소(`nextqa_obj_smoke`)에 인코딩하고, `--obj_frac 1.0`으로 1 step × accum 4를 학습한다.
+
+### 15단계 판정 (2026-11-30 19:10, 판정: `outputs/judge/stage15_cam.json`, `outputs/judge/stage15_spat.json`)
+같은 seed의 tsn 대비 차이, 세 seed 묶음(문항 공동 부트스트랩 95% CI)과 seed별 값이다.
+
+| 지표 | tsn | cam (M) | cam seed 1/2/3 | spat (S) | spat seed 1/2/3 |
+|---|---|---|---|---|---|
+| macro | – | **+1.34 [+0.65, +2.06]** | +1.19 / +1.52 / +1.31 | +0.04 [−0.40, +0.47] | −0.27 / +0.27 / +0.11 |
+| 홀수 moved hit (2,408) | 25.5 | **+7.79 [+6.80, +8.87]** | +7.64 / +7.72 / +8.01 | −0.15 [−0.80, +0.47] | −0.21 / +0.12 / −0.37 |
+| 움직임 영역 (1,482) | 10.3 | +9.38 [+8.07, +10.89] | +9.51 / +9.78 / +8.84 | −0.18 [−0.97, +0.72] | |
+| 사건 영역 (926) | 49.9 | +5.26 [+3.78, +6.66] | +4.64 / +4.43 / +6.70 | −0.11 [−1.01, +0.79] | |
+| 카메라 문항 (365) | 21.0 | +11.87 [+8.22, +15.89] | +12.05 / +11.23 / +12.33 | −1.28 [−3.47, +0.82] | |
+| 물체 움직임 (1,150) | 8.6 | +8.41 [+6.99, +9.80] | +8.26 / +9.30 / +7.65 | +0.14 [−0.72, +0.99] | |
+| 홀수 σ 반응 | 37.7 | +6.30 [+5.14, +7.49] | +5.52 / +5.56 / +7.81 | −0.71 [−1.43, +0.03] | |
+| **짝수 유지 (3,170)** | 85.2 | **−3.05 [−3.66, −2.41]** | −3.12 / −3.12 / −2.90 | +0.28 [−0.20, +0.75] | −0.22 / +0.35 / +0.73 |
+| NExT-QA dev | – | +0.17 [−0.29, +0.64] | −0.21 / +0.93 / −0.21 | +0.05 [−0.34, +0.43] | −0.31 / +0.57 / −0.10 |
+
+- cam의 macro 구성(세 seed 평균): TempCompass mc +1.48, yn +0.42, cm +0.33, Vinoground text −0.07, video +3.20, group +1.33, TOMATO +2.67.
+
+**판정 (사전 등록 기준 그대로)**
+- **M (cam): 미달.** 사용 개선과 성능 개선은 둘 다 통과했다(묶음 CI 하한 > 0, 세 seed 모두 > 0). 지금까지의 arm 중 처음으로 둘 다 세 seed에서 통과했다. 그러나 안전 조건의 짝수 유지가 −3.05로 문턱(≥ −3)에 0.05 모자란다. 규칙대로 통과로 치지 않는다.
+- **S (spat): 미달.** 사용·성능 모두 0 근처이고, 안전 조건만 만족한다.
+
+**예측 확인**
+- M 학습: 카메라 QA 판단 손실 0.3 미만 예측은 빗나갔다(이미 기록, 0.638 / 0.521 / 0.477).
+- M 벤치마크: 모든 예측 범위를 넘었다. 움직임 영역 +2~5 → +9.38, 카메라 +5~10 → +11.87, 물체 움직임 +0~2 → +8.41, 홀수 전체 +1~3 → +7.79, 사건 영역 ±1 → +5.26, macro +0~1 → +1.34. 이득이 카메라 문항에 한정되지 않으므로 "카메라 움직임으로 한정"하는 갈래는 해당하지 않는다.
+- S 벤치마크: 움직임 영역 +0~2 → −0.18, 홀수 전체 +0~1.5 → −0.15. 통과 확률 15% 예측대로 미달이다.
+
+**실패 읽기: 짝수 유지 하락은 어디서 오는가 (결과 후 분석, 기술용)**
+- 하락을 부분집합별로 나누면(세 seed 합산, 하락분에서의 비중) TempCompass speed 35.9%, attribute_change 19.3%, direction 13.4%, action 10.7%, TOMATO shape&trend 9.7%, count 7.6%, TempCompass order 4.8%다.
+- seed 1에서 tsn은 유지했는데 cam이 바꾼 짝수 문항을 attribute_change(23), direction(16), order(11)에서 모두 읽었다.
+  - 상당수는 내용상 역재생하면 정답이 바뀌는 문항이다. σ v2 규칙(문면 규칙)이 이들을 항등으로 두었다. 읽은 결과 attribute_change 21/23, direction 11/16, order 10/11이 그렇다.
+  - 예: `Is there water in the glass in the final of video?`, `Is the sphere building turning green?`, `Caption A: The insect is transforming from butterfly into pupa. / Caption B: … from pupa into butterfly.`, `The chef is removing / putting the bread …`, `Is a girl walking on the street followed by a dog driving?`
+  - 이런 문항에서 cam은 역재생에 맞춰 답을 바꾼다. attribute_change에서 새로 바뀐 문항(세 seed 70개)의 원본 정답률은 98.6%이고, 역재생 답은 98.6%가 반대쪽이다.
+  - 진짜 짝수(내용이 시간 대칭)인 문항도 있다: `Is the video shifting vertically?`(축만 묻는다), `Is the car driving straight?` 등.
+- 진짜 짝수에서도 답이 바뀐다. 가장 큰 몫인 speed(빠르기 비교, 역재생에 불변)에서 새로 바뀐 문항(191개)의 원본 정답률은 48.7%로 우연에 가깝다. 확신이 낮은 시간 불변 문항에서 역재생에 흔들리게 된 것이다. action, TOMATO count, shape&trend도 같은 종류다.
+- 대략의 분해: 하락의 약 31%(위 세 부분집합 비중 × 읽기에서 본 오표지 비율)는 σ 오표지 문항에서 오고, 약 69%(약 −2.1pt)는 내용상 시간 불변 문항에서 온다. 안전 조건 미달은 대부분 실제 비용이고, 일부는 측정 문제다. 같은 오표지 때문에 홀수 moved hit은 cam의 시간 사용을 오히려 덜 센다.
+- 해석: M의 감독은 모두 홀수다(모든 카메라 문항이 역재생에서 답이 바뀐다). "역재생해도 바뀌지 않는 성질"을 가르치는 문항이 없다. 그래서 모델은 slot 순서를 넓게 참조하게 되었고(물체 움직임과 사건까지 전이), 동시에 시간 불변 질문에서도 순서에 흔들린다.
+
+**다음 (별도 사전 등록 예정)**
+1. **방법 M2**: M에 역재생 불변 카메라 QA를 더한다. 정지 변형(모든 slot이 같은 창, "카메라가 움직이나?" → no), 움직이는 변형에 대한 존재·축 질문("카메라가 움직이나?" → yes, "옆으로 도나, 위아래로 기우나, 확대·축소하나?" → 역재생해도 같다)을 넣고, 방향 QA(홀수)는 그대로 둔다. 방향은 바뀌고 존재·축·크기는 바뀌지 않는다는 구분을 가르친다. 목표는 사용·성능 이득을 유지하면서 짝수 유지 ≥ −1.5다.
+2. **측정 보완(보조 지표)**: 짝수 집합의 σ 오표지를 문면만 보고 고치는 σ v3를 만든다(모델 출력을 보지 않는 규칙으로 고정). 판정은 계속 사전 등록된 v2로 하고, v3는 모든 14–16단계 arm에 보조로 함께 보고한다.
