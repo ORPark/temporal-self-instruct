@@ -1212,3 +1212,159 @@ held-out MVBench, base, 장면별 판독 → 식 연산자 합성 vs 직접 답:
   - (a) slot 간 공간 대응을 배워 물체 움직임으로 옮겨 갔다(물체 움직임 moved hit 8.6 → 약 17).
   - (b) "slot 순서를 보고 답을 바꾸는" 일반 습관이 강해졌다(사건 영역 +5.26, 짝수 유지 하락).
   - 가를 수 있는 후보: 비공간 대조 arm(형식과 σ 오답은 같고, 변화가 밝기나 색조뿐), 6개 full-attention 층의 slot 간 attention 측정.
+
+## 16단계 ST-1a′: 위치 trace를 쓰고 잇는 법을 학습한다 (2026-11-30 17:22, 결과 전 사전 등록)
+
+### 동기
+- ST-0b에서 H16d가 통과했으므로, 사전 등록 갈래대로 ST-1a′로 간다. 사용자 제안 전체를 학습 목표로 삼는다. 모델이 영상에서 시간별 위치를 글로 쓰고, 그 변화를 말로 이은 다음 답한다.
+- ST-0b 실패 읽기에서 나온 다섯 가지를 학습 목표에 하나씩 대응시킨다.
+
+| ST-0b 실패 | ST-1a′에서의 대응 |
+|---|---|
+| (a) 판독 흔들림을 움직임으로 말함 | 변화 줄에 축마다 `none`/`small`/방향을 쓰는 고정 문턱(0.06, 0.15)을 쓰고, 정지 문항을 학습에 넣는다 |
+| (b) y 부호 혼동 | 변화 줄이 부호와 방향어를 함께 쓴다(`y +0.21 (down)`) |
+| (c) 결론 전에 끊김 | 고정 형식(trace 4줄 + 변화 1줄 + 결론 1줄 + `Answer: X`), 약 120토큰 |
+| (d) 자기 결론과 다른 글자 | 글자가 결론에서 결정되는 표본으로만 학습한다 |
+| (e) 행 순서를 거꾸로 읽음 | slot 시각을 행 머리에 쓰고, slot 역재생 증강(p = 0.5)으로 같은 영상의 반대 방향을 학습한다 |
+
+### 학습 데이터 (`scripts/make_state_trace_labels.py` → `outputs/tsi/state_trace_labels.jsonl`)
+- **출처**: 베이스 Qwen3.5-2B의 프레임별 박스 판독. 15단계 S와 같은 파일인 자매 저장소 `outputs/unified/base/nextqa_ground8.jsonl`이다.
+  - 판독 방법: 균등 8프레임마다 `Locate the {subject} in this image and output its bounding box in JSON format.`를 묻는다(greedy, 0–1000 좌표).
+  - subject는 모델 자신의 앞 절반 캡션에서 뽑은 명사구다.
+  - 외부 라벨은 쓰지 않는다.
+- **slot 상태** (`vtc.state_trace_fmt.slot_states`, 15단계 S 규칙과 같다):
+  - 이미지의 90% 이상을 덮는 박스는 "못 찾음"으로 본다.
+  - 한 slot(2프레임)은 두 프레임 모두 박스가 있고 두 중심의 차이가 축마다 0.15 이하일 때만 상태를 가진다. 상태는 두 중심의 평균이다.
+  - 상태는 소수 둘째 자리로 반올림한다. 변화 줄의 숫자는 반올림한 값에서 계산하므로, 글에 적힌 산수가 정확하다.
+- **축 규칙** (처음과 마지막 보이는 slot 사이의 변화 d):
+  - |d| ≥ 0.15: 방향. x는 +면 right, −면 left. y는 +면 down, −면 up.
+  - |d| < 0.06: none
+  - 그 사이: small
+- **문항 종류**:
+  - 두 축 모두 small이 아니면 전체 질문을 만든다. 라벨은 9종이다: left, right, up, down, 대각 4종, still.
+  - 아니면 small이 아닌 한 축(x 우선)의 축 질문을 만든다. 라벨은 방향 또는 neither다.
+  - 둘 다 아니면 문항을 만들지 않는다.
+- **필터**: subject 필터는 15단계 S의 `clean_subject`를 쓴다. `--exclude_dev 1`의 학습 풀 810개 영상만 쓴다.
+- **결과**: 526개 영상, 움직임 161개.
+  - 전체 질문: still 189, left 23, right 32, up 5, down 11, 대각 30
+  - x축 질문: left 19, right 26, neither 67
+  - y축 질문: up 7, down 8, neither 109
+  - 문항 없음 253, subject 탈락 19
+- **질문 템플릿** (복수 subject면 do를 쓴다):
+  - 전체: `How does the {s} move in this video?`
+  - x축: `Does the {s} move to the left or to the right in this video?`
+  - y축: `Does the {s} move up or down in this video?`
+  - 질문 뒤에 보기 줄 `A. …`, 그 뒤에 꼬리 줄을 붙인다.
+- **보기 규칙** (`state_trace_fmt.options`):
+  - 전체 질문은 보기 2–5개다. 정답이 움직임이면 시간 역방향 라벨(σ)을 항상 오답 보기로 넣고, 나머지 오답은 무작위다. 정답이 still이면 움직임 보기만 오답으로 쓴다.
+  - 축 질문은 [방향, 반대 방향] + 확률 0.5로 Neither다. 정답이 neither면 보기는 셋 다다.
+  - 보기 순서는 섞는다. 표현은 두 가지 중 하나를 고른다:
+    - 형식 1: `To the left`, `Up and to the left`, `It does not move`, `Neither`
+    - 형식 2: `Leftwards.`, `Upwards and leftwards.`, `No movement.`, `Neither.`
+- **꼬리 줄 (ST 지시)**: `First write the position of the {s} at each time, then describe the movement, then answer with the option's letter.`
+- **목표 문자열** (예: 역재생 증강된 baby 영상, 실제 생성 예):
+  ```
+  Positions of the baby (x: 0 = left edge, 1 = right edge; y: 0 = top edge, 1 = bottom edge):
+  0.5s: not visible
+  2.5s: x=0.82, y=0.67
+  4.6s: x=0.68, y=0.52
+  6.6s: x=0.46, y=0.46
+  Change from 2.5s to 6.6s: x -0.36 (left), y -0.21 (up).
+  So the baby moves up and to the left.
+  Answer: D
+  ```
+  - 행 머리의 시각은 입력의 slot 시각(`<t seconds>`)과 같은 값이다.
+  - 결론 문장은 라벨에 따라 정해진다: `moves to the right.`, `moves up and to the left.`, `stays in place.`, `does not move left or right.`
+- **역재생 증강**: 확률 0.5로 slot 순서를 거꾸로 넣는다. 표시 시각은 증가 순서를 유지한다(`video_variant` 기본값). 상태 행도 거꾸로 놓고 라벨을 다시 계산한다.
+
+### 학습 (seed 1, 2, 3)
+- **기준**: 15단계 기준 run `tsn_s{k}`와 같은 설정이다.
+  - LoRA r16/α32, AdamW lr 1e-4, weight decay 0, warmup 5% 후 cosine(최저 0.1배)
+  - 150 step × accum 8, grad clip 1.0, fp16 GradScaler
+  - `--lam 0 --tsi_lam 1.0 --tsi_frac 0.5 --tsi_rev_prob 0 --exclude_dev 1`
+  - 주 LM 행, TSI 사건 QA, 주 rng는 tsn_s{k}와 같다.
+- **ST 보조 흐름**:
+  - rng는 별도의 `random.Random(seed + 303)`을 쓴다.
+  - 학습 행의 영상이 문항 영상이면 게이트 1회를 뽑는다. 움직임 문항은 확률 1.0, 정지/neither 문항은 0.4로 통과한다.
+  - 게이트가 열리면 4회를 더 뽑는다: 역재생 여부, 보기 수, 보기 순서 seed, 표현 형식.
+  - 기대 보조 표본 수(rng 재현): seed 1/2/3에서 467/431/453이고, 그중 움직임은 230/228/250이다. 15단계 M 456개, TSI 437개와 비슷한 규모다.
+- **손실**: 표본마다 L = L_LM + λ_TSI · L_TSI + λ_ST · L_ST이고, λ_ST = 1.0이다.
+  - L_ST는 ST 표본의 목표 토큰 전체(trace, 변화 줄, 결론, 글자, `<|im_end|>`)에 대한 평균 교차 엔트로피다.
+  - 15단계 보조 손실과 같이 따로 backward한다(메모리).
+  - 기록: `st`(L_ST), `st_ans`(정답 글자 토큰 하나의 CE), `st_move`, `st_rev`.
+- **두 arm**:
+  - `st_s{k}`: `--st_lam 1.0 --st_frac_move 1.0 --st_frac_zero 0.4 --st_target trace`
+  - `stc_s{k}` (대조군): 같은 인자에 `--st_target answer`만 다르다.
+    - 같은 영상, 같은 질문과 보기, 같은 역재생 여부(rng가 같다)이고, 꼬리 줄이 `Answer with the option's letter from the given choices directly.`, 목표가 글자 하나다.
+    - "방향 라벨 자체"의 효과와 "trace를 쓰고 잇는 형식"의 효과를 가른다.
+
+### 평가 (`scripts/state_trace_eval.py`)
+- **문항**: ST-0b와 같다. KTH 120 + TOMATO 120(random.Random(16)), MVBench moving_direction 200이다. 베이스의 D/R/R0와 문항 단위로 짝지을 수 있다.
+- **공통 설정**: 8프레임(4 slot), 시스템 프롬프트 없음, thinking 끔, greedy.
+- **모드**:
+  - `D`: 벤치마크 질문 그대로 보기 글자 log-likelihood로 채점한다(batch 16).
+  - `D_rev`: D를 slot 역재생 영상에 한다.
+  - `self`: 마지막 줄을 ST 지시로 바꾼다. 모델이 trace부터 직접 쓰고(최대 200토큰), `Answer:`를 쓰면 멈춘다. 그 위치에서 글자를 {"A", " A"} logsumexp로 채점한다. `Answer:`가 안 나오면 `\nAnswer:`를 붙여 채점한다.
+  - `self_rev`: self를 slot 역재생 영상에 한다.
+  - `forced`: assistant 응답 앞에 자기 판독(자매 저장소 ground8, 같은 slot 규칙, slot 시각) trace를 붙이고, 변화 줄부터 이어 쓰게 한다(최대 96토큰).
+- **run × 모드**:
+
+| run | modirect(240) | mvbench(200) |
+|---|---|---|
+| base | D, D_rev, self, self_rev, forced | D, self, forced |
+| st_s{k} | D, D_rev, self, self_rev, forced | D, self, forced |
+| stc_s{k} | D, D_rev | D |
+| tsn_s{k} | D, D_rev | D |
+
+- **안전 확인**: `st_s{k}`는 표준 벤치마크(`eval_bench.py --perturb orig,rev`)와 NExT-QA dev도 평가한다.
+
+### 판정 기준 (결과 전 고정, `scripts/judge_st1.py`)
+- **통계**: 문항마다 seed 평균 짝 차이를 구하고, 영상 단위 bootstrap 2,000회로 95% CI를 낸다.
+- **통과 조건**: 합산 CI 하한 > 0이고, **세 seed 각각의 차이도 > 0**이다.
+- **가설**:
+  - **H17a (주, 사용자 제안 전체)**: KTH+TOMATO 240에서 `st self − tsn D` **와** `st self − stc D`가 둘 다 통과한다. 학습 후 "위치를 쓰고, 잇고, 답하기"가 같은 seed의 직접 답보다 낫고, 방향 라벨만 배운 대조군보다도 낫다는 뜻이다.
+  - **H17b (잇기 학습)**: KTH+TOMATO 240에서 `st forced − base forced`가 통과한다. 같은 자기 판독 trace를 줬을 때, 학습한 모델이 더 잘 잇는다는 뜻이다.
+  - **H17c (재현)**: MVBench MD 200에서 `st self − tsn D`가 통과한다.
+  - **H17d (시간 사용)**: KTH+TOMATO의 홀수 문항(정답에 σ 짝이 있음)에서 σ 반응의 차이 `st (self, self_rev) − stc (D, D_rev)`가 통과한다. σ 반응은 역재생 답이 원래 답의 σ인 비율이다.
+  - **guard**: `judge_seeds.py --pair st_s{k}:tsn_s{k}`(표준 벤치마크)에서 합산 macro ≥ −0.5이고 NExT-QA dev ≥ −1이다(15단계 guard와 같다).
+- **기술용**:
+  - 도메인별 값, MVBench 정지/움직임 분리
+  - self trace의 충실도: 4행 형식 비율, 보임 일치율, 판독 대비 최대 절대 오차 중앙값
+  - `Answer:` 도달률, 평균 토큰 수
+  - `st D − tsn D`: trace 학습이 바로 답하기로 옮겨 가는가
+  - `stc D − tsn D`, `st self − base D`
+  - 실패 문항 읽기
+
+### 다음 갈래
+- **H17a 통과**: 사용자 제안이 학습 후 작동한다. 전체 KTH 899 / TOMATO 403과 다른 움직임 벤치마크로 넓히고, 통합 논문의 방법 절로 넣는다.
+- **H17a 미달, H17b 통과**: 잇기는 배웠고 병목은 자기 trace 쓰기다. ST-1c로 간다. 프레임별 grounding(외부 호출이 아니라 같은 모델의 단일 이미지 호출) + 학습한 잇기의 2단 추론을 방법으로 삼고, trace 쓰기 데이터를 늘린다.
+- **H17b 미달**: 같은 trace에서도 잇기가 늘지 않는다. 실패를 읽고 텍스트 trace 커리큘럼(합성 좌표열 → 방향)을 설계한다.
+
+### 결과 전 예측
+- **학습 곡선** (101–150 step 평균):
+  - st의 `st`(목표 전체 CE)는 0.3–0.5다. 형식 토큰은 곧 0에 가까워지고, 위치 숫자(목표의 약 1/4)가 남는다.
+  - stc의 `st_ans`는 0.35–0.6이다(15단계 M의 0.48과 비슷하게 느리다).
+  - 스모크 후 수정(학습 run 전): 초안의 "st의 `st_ans` < 0.3" 예측은 뺐다. 스모크에서 베이스가 trace와 결론 뒤의 글자를 이미 0.0013으로 맞혀 정보가 없는 예측이었다.
+- **KTH+TOMATO 240**:
+  - st self 65–75 (base D 51.25, base R 60.0)
+  - H17a는 tsn 대비 약 60%, stc 대비 약 45%로 둘 다 통과할 확률이 약 40%다.
+- **H17b**: 약 70% 통과. forced는 base forced보다 +10 이상이다.
+- **MVBench**: st self 55–70. 정지 문항이 크게 회복된다(base R 11.5 → 50 이상). H17c 통과는 약 50%다.
+- **H17d**: 약 65% 통과.
+- **guard**: 약 80% 통과.
+- **self trace 충실도**: 보임 일치 70–85%. 위치 오차 0.10 이하가 60% 이상이다. 영상 안에서 위치를 쓰는 일은 단일 이미지 grounding보다 어렵다.
+
+### 실행
+- **스모크 (완료, GPU 큐 `smoke_st1`, 11-30 17:17–17:21, rc=0)**: CPU bf16 스모크는 학습 1 step에 1,130분이 걸려 trace 쪽만 확인하고 중단했고, 같은 내용을 GPU로 돌렸다.
+  - 학습 1 step × accum 4, 게이트 1.0, seed 1:
+    - trace: `st` 1.4988, `st_ans` 0.0013, `st_move` 0.5, `st_rev` 1.0 (CPU bf16: 1.4964 / 0.0013)
+    - answer: `st` 0.7704, `st_ans` 2.0523
+  - 평가 1문항: base MVBench D, D_rev, forced, self와 1 step 어댑터의 KTH self, self_rev가 모두 끝까지 돈다(PeftModel 병합 경로 포함).
+  - 생성 확인: base forced는 trace 뒤에 다섯째 행(`5.0s: …`)을 지어 붙이고 산문으로 결론을 쓴 뒤 `Answer:` 없이 끝났다(이어 붙인 `\nAnswer:`에서 채점). base self와 1 step 어댑터는 형식 없이 산문으로 프레임을 설명한다. 둘 다 학습 전이라 예상 범위다.
+- **큐**: 15단계 마지막 두 작업(`eval_spat_s3`, `dev_spat_s3`) 뒤에 베이스 평가, seed 1, 2, 3 블록을 차례로 넣는다. 같은 seed의 tsn 어댑터는 모두 학습돼 있다.
+  - seed 블록: `train_st_s{k}`, `train_stc_s{k}`, ST 평가(st, stc, tsn), `eval_st_s{k}`, `dev_st_s{k}`
+  - 추정 GPU 시간(스모크 1문항 생성 시간 0.2–0.3분 기준): 베이스 약 3시간, seed당 약 8시간으로 총 약 27시간이다.
+- **판정**: 세 seed가 끝나면 두 단계로 한다.
+  1. `judge_seeds.py --pair st_s1:tsn_s1 --pair st_s2:tsn_s2 --pair st_s3:tsn_s3 --dev st_s1_dev:tsn_s1_dev ... --out outputs/judge/stage16_st1_bench.json`
+  2. `judge_st1.py --bench_json outputs/judge/stage16_st1_bench.json --out outputs/judge/stage16_st1.json`
+  - 중간 판정은 하지 않는다. seed 1의 학습 곡선 예측만 따로 확인한다.
