@@ -31,4 +31,29 @@ for j in jobs:
         for f in ["0_30_s_nextqa/0_30_s_nextqa_mc_qa_processed.json", "0_30_s_nextqa/0_30_s_nextqa_oe_qa_processed.json",
                   "0_30_s_nextqa/0_30_s_nextqa_videos_1.tar.gz"]:
             hf_hub_download("lmms-lab/LLaVA-Video-178K", f, repo_type="dataset", local_dir=f"{RAW}/llava_video")
+    elif j == "motionbench_dev":
+        # stage 17: only the videos of QA whose answers are public (dev); the test half has no answers.
+        # Prints counts only (blind rule: no question text before the stage-17 data design is committed).
+        import json
+        from huggingface_hub import HfApi
+        meta = hf_hub_download("THUDM/MotionBench", "MotionBench/video_info.meta.jsonl", repo_type="dataset",
+                               local_dir=f"{RAW}/motionbench")
+        rows = [json.loads(l) for l in open(meta, encoding="utf-8")]
+        dev = [r for r in rows if any(q.get("answer") not in (None, "", "NA") for q in (r.get("qa") or []))]
+        by_name = {}                       # meta video_path is a bare file name; files sit in MotionBench/<source>/
+        for s in HfApi().dataset_info("THUDM/MotionBench").siblings:
+            if s.rfilename.startswith("MotionBench/") and s.rfilename.count("/") == 2:
+                by_name[s.rfilename.rsplit("/", 1)[1]] = s.rfilename
+        want, miss = set(), 0
+        for r in dev:
+            p = by_name.get(os.path.basename(r["video_path"]))
+            if p:
+                want.add(p)
+            else:
+                miss += 1
+        print(f"motionbench dev rows {len(dev)}, videos to fetch {len(want)}, unmatched paths {miss}", flush=True)
+        snapshot_download("THUDM/MotionBench", repo_type="dataset", allow_patterns=sorted(want),
+                          local_dir=f"{RAW}/motionbench", max_workers=4)
+    elif j == "tvbench":
+        snapshot_download("FunAILab/TVBench", repo_type="dataset", local_dir=f"{RAW}/tvbench", max_workers=4)
     print("DONE", j, flush=True)
