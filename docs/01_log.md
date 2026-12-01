@@ -1579,3 +1579,4 @@ B − A로 판정한다. 세 seed 묶음이고, 문항 공동 부트스트랩 95
 - 같이 본 형식 정보(로더용, 숫자만): QA 4,018개 중 구간(start/end, 초 단위 정수)이 있는 것 1,315개(구간 길이 중앙값 3초, 최소 0, 최대 95), 나머지 2,703개는 영상 전체다. 보기 수는 4개 3,796, 3개 186, 2개 35, 1개 1이다. 정답 글자 분포는 A 1,019, B 1,029, C 1,023, D 947이다. `video_info`에는 duration, fps, resolution이 있다.
 - arm B의 구성(실제 영상 합성 50%, 카메라 25%, 재생 속도 25%)은 이보다 먼저 `scripts/make_ordo.py`에 들어갔다(파일 수정 시각 13:16). 이 정보로 설계를 바꾸지 않는다. 2부에서 정할 섞는 비율(A, R, TSI)도 위 개수를 근거로 쓰지 않는다.
 - 문항 텍스트, 보기 텍스트, 영상은 여전히 보지 않았다.
+- (13:23 추가) TVBench 로더를 확인하면서 과제별 문항 수를 출력했다. 값은 action_count 536, action_sequence 437, moving_direction 232, object_shuffle 225, egocentric_sequence 200, scene_transition 185, action_localization 160, object_count 148, unexpected_action 82이고, 합계 2,205다. Action Antonym 320개는 영상이 없어서 뺐다. TVBench 논문에 공개된 수이고, 설계에는 쓰지 않는다. 그 밖에 본 것은 영상 경로 형식과 구간 필드(start/end) 유무뿐이다.

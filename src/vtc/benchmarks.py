@@ -116,7 +116,73 @@ def permute_options(question, perm):
     return "".join(out)
 
 
-LOADERS = {"tempcompass": tempcompass, "vinoground": vinoground, "tomato": tomato, "nextqa_dev": nextqa_dev}
+_OPT = re.compile(r"(?m)^\s*\(?([A-F])[\.\)]\s*(.*\S)\s*$")
+
+
+def motionbench():
+    """Stage 17: MotionBench dev (QA with public answers; the test half has none). The question text holds the
+    stem followed by option lines ("A. ..."); the stem and options are re-joined in our standard format. One
+    frame store entry per QA uid (scripts/extract_motionbench.py; windows for QA with start/end)."""
+    items = []
+    for l in open(f"{RAW}/motionbench/MotionBench/video_info.meta.jsonl", encoding="utf-8"):
+        r = json.loads(l)
+        for q in r.get("qa") or []:
+            if q.get("answer") in (None, "", "NA"):
+                continue
+            ms = list(_OPT.finditer(q["question"]))
+            if len(ms) < 2:
+                continue
+            stem = q["question"][:ms[0].start()].strip()
+            letters = [m.group(1) for m in ms]
+            if q["answer"] not in letters:
+                continue
+            text = stem + "\n" + "\n".join(f"{m.group(1)}. {m.group(2)}" for m in ms) + \
+                "\nAnswer with the option's letter from the given choices directly."
+            items.append(dict(bench="motionbench", sub=r.get("question_type") or "all", qid=f"mb{q['uid']}",
+                              store="motionbench", vid=str(q["uid"]), question=text,
+                              options=[[L] for L in letters], gold=letters.index(q["answer"]),
+                              dim=r.get("question_type"), demo=r.get("video_type") or "none"))
+    return items
+
+
+TV_TASKS = ["action_count", "action_localization", "action_sequence", "egocentric_sequence", "moving_direction",
+            "object_count", "object_shuffle", "scene_transition", "unexpected_action"]   # Action Antonym: no videos
+
+
+def tvbench():
+    """Stage 17: TVBench, 9 tasks (2,205 items). Options are the json candidates in their given order."""
+    items = []
+    for t in TV_TASKS:
+        rows = json.load(open(f"{RAW}/tvbench/json/{t}.json", encoding="utf-8"))
+        for i, r in enumerate(rows):
+            c = list(r["candidates"])
+            q = r["question"].strip() + "\n" + "\n".join(f"{LETTERS[k]}. {o}" for k, o in enumerate(c)) + \
+                "\nAnswer with the option's letter from the given choices directly."
+            items.append(dict(bench="tvbench", sub=t, qid=f"tv{t}{i}", store="tvbench", vid=f"{t}__{i}", question=q,
+                              options=[[LETTERS[k]] for k in range(len(c))], gold=c.index(r["answer"]), dim=t))
+    return items
+
+
+def _ordo_heldout(store):
+    """Stage 17: held-out curriculum clips (held-out backgrounds and templates), scored like any benchmark; the
+    paper's held-out curriculum accuracy. Frame count is taken from the metadata file name at load time."""
+    def load():
+        import glob
+        items = []
+        for path in sorted(glob.glob(os.path.join(ROOT, "outputs", "ordo", f"{store}_heldout_f*.jsonl"))):
+            for l in open(path, encoding="utf-8"):
+                x = json.loads(l)
+                L = [m.group(1) for m in re.finditer(r"(?m)^([A-H])\. ", x["question"])]
+                items.append(dict(bench=f"{store}_heldout", sub=x["prim"], qid=f"{store}{x['id']}", store=store, vid=x["id"],
+                                  question=x["question"], options=[[c] for c in L], gold=L.index(x["answer"]),
+                                  dim=x["prim"], demo=x.get("sub")))
+            break                                      # one frame budget per store
+        return items
+    return load
+
+
+LOADERS = {"tempcompass": tempcompass, "vinoground": vinoground, "tomato": tomato, "nextqa_dev": nextqa_dev,
+           "motionbench": motionbench, "tvbench": tvbench, "ordoA_heldout": _ordo_heldout("ordoA"), "ordoR_heldout": _ordo_heldout("ordoR")}
 
 
 def metrics(recs, key="pred"):
@@ -129,7 +195,11 @@ def metrics(recs, key="pred"):
         if b == "vinoground":
             continue
         out[f"{b}/{s}"] = 100 * sum(r[key] == r["gold"] for r in rs) / len(rs)
-    vino = [r for r in recs if r["bench"] == "vinoground"]
+    for b in {r["bench"] for r in recs}:               # stage 17: overall accuracy of multi-task benchmarks
+        if b in ("motionbench", "tvbench") or b.endswith("_heldout"):
+            rs = [r for r in recs if r["bench"] == b]
+            out[f"{b}/ALL"] = 100 * sum(r[key] == r["gold"] for r in rs) / len(rs)
+    vino =[r for r in recs if r["bench"] == "vinoground"]
     if vino:
         ok = {r["qid"]: r[key] == r["gold"] for r in vino}
         pairs = sorted({r["pair"] for r in vino})
