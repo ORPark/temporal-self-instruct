@@ -1589,3 +1589,66 @@ B − A로 판정한다. 세 seed 묶음이고, 문항 공동 부트스트랩 95
   - A와 B 비교의 공정성은 같은 프레임이면 유지된다.
 - 16이 들어가지 않으면 8로 내려간다. 이 경우 횟수 세기 최대값은 2이고, 이를 2부에 명시한다.
 - 메모리 시험은 그대로 돌려서 16의 최고 메모리와 micro-step 시간을 기록하고 예산 산정에 쓴다.
+
+## 17단계 2부: 데이터, 학습, 예측 (2026-12-01 15:14, 학습 결과 전 사전 등록)
+
+### 프레임
+- **F = 16**(8 slot)으로 학습하고 평가한다(13:48 보완 규칙).
+- 메모리 시험(`outputs/probe/mem_f.json`, 학습 micro-step 하나 = 주 + 보조 forward/backward): 16프레임은 최고 4.45GB, micro-step 10.8초(첫 호출 포함)이고, 24프레임은 4.70GB, 15.2초다(15:10, `outputs/probe/mem_f_train.json`).
+  - 첫 시험(15:00, `mem_f.json`)은 모델을 학습 모드로 두지 않아 gradient checkpointing이 꺼진 측정이었다. 16프레임이 11.6GB로 시스템 메모리로 넘쳤고 58초가 걸렸다. 이 측정은 무효로 둔다.
+  - 24도 들어가지만 13:48 보완 규칙대로 16을 쓴다.
+  - 예산 추정: run당 학습은 2,000 micro-step × 약 8–11초로 약 4.5–6시간이다. 평가는 run당 약 4–5시간이다. 6 run에 약 55–65시간이 든다.
+
+### 데이터 (`scripts/make_ordo.py`, seed 17)
+- **A 저장소 `ordoA`**: 학습 2,500 클립, 보류 300 클립.
+  - 보류 클립은 보류 배경 영상과 보류 템플릿을 쓴다. 배경 영상은 crc32로 75 / 12.5 / 12.5 분할했다.
+  - 기본형 비율은 논문과 같다: 속도 34, 횟수 16, 방향 13, 왕복 13, 출발 순서 12, 움직이는 수 12.
+  - 16프레임에 맞춘 변경: 횟수는 1–3이다(F // 5). 진동 속도 클립은 1주기다.
+- **R 저장소 `ordoR`**: 학습 1,000 클립, 보류 200 클립.
+  - 실제 재생 영상 위 합성(기본형 6종, 같은 비율) 50%, 실제 영상 위 카메라(속도 절반, 방향 절반) 25%, 실제 영상 재생 속도 바꾸기(속도 68%, 왕복 횟수 32%) 25%.
+  - 배경 영상의 재생 방향은 정답과 무관하게 50%로 뒤집는다.
+- **replay** (`scripts/make_replay.py`): 학습 풀 NExT-QA 객관식 3,560문항(영상 806개)이다. 목표는 학습 전 베이스의 16프레임 보기 글자 분포다. 정답 라벨은 쓰지 않는다.
+- **TSI**: `half_captions.jsonl`에서 Jaccard < 0.6인 617개 영상을 쓰고, 역재생은 하지 않는다(tsi_norev와 같다).
+
+### 학습 (`scripts/train_ordo.py`)
+- 공통:
+  - 250 step × 8 micro-step으로, 커리큘럼 2,000문항과 replay 2,000문항이다. 논문의 2,000 클립 설정에 해당한다(9B에서 +7.4, 4,000 클립 +7.9와 비슷).
+  - micro-step마다 커리큘럼 1개(정답 CE) + replay 1개(KL, λ = 1)다.
+  - LoRA r16/α32, dropout 0.05, attention·linear-attention·MLP 전부. AdamW lr 1e-4, warmup 5%, cosine에서 0.1배까지, clip 1.0, fp16. 비전은 고정한다.
+- **A**: `--mix ordoA:outputs/ordo/ordoA_train_f16.jsonl:1.0`
+- **B**: `--mix ordoA:…:0.5,ordoR:outputs/ordo/ordoR_train_f16.jsonl:0.4 --tsi_w 0.1`. 같은 2,000문항 예산 안에서 A 약 1,000, R 약 800, TSI 약 200이다.
+- seed는 1, 2, 3이다. 저장소 안의 순서와 출처 선택은 seed별 rng로 정한다.
+- 논문과 다른 점:
+  - 모델이 2B이고 프레임이 16이다.
+  - replay 출처가 NExT-QA 학습 풀이다(논문은 Video-MME, LVBench).
+  - 정답 CE에 `<|im_end|>`와 줄바꿈을 포함한다(논문은 글자 + eot).
+  - 질문 문구는 직접 썼다(논문은 공개하지 않았다).
+  - lr schedule의 바닥이 0.1배다.
+
+### 평가 (F = 16, 보기 log-likelihood)
+- TOMATO, TempCompass, Vinoground: orig + rev(σ 지표용). base16은 이미 있다.
+- MotionBench dev, TVBench, NExT-QA dev, 보류 커리큘럼(ordoA, ordoR): orig.
+- 판정: `scripts/judge_stage17.py --pair ordoB_s{k}:ordoA_s{k} --base base16 --frames 16`. 1부의 W1–W3과 안전 조건, 경계 규칙을 그대로 쓴다.
+- MVBench(보류)는 로컬 3개 과제 부분집합(moving_direction, scene_transition, action_sequence, 581개)만 있다. 로더를 붙이면 기술용으로 보고하고, 판정에는 쓰지 않는다.
+
+### 결과 전 예측
+- **A − base** (재현 점검; ORDO 9B는 TOMATO +21.7, MotionBench −1.9~−3.2):
+  - 보류 커리큘럼 A 정확도: 60–75%(base 35–45%)
+  - TOMATO +4~+12. velocity의 "등속" 쏠림이 풀리는 몫이 크다.
+  - TempCompass MC −1~+3, MotionBench −3~+1, TVBench −1~+4
+  - NExT-QA dev −1.5~+0.5, 짝수 유지 −4~0
+- **B − A**:
+  - TOMATO −3~+1, TempCompass MC 0~+2, MotionBench +0.5~+3, TVBench 0~+2
+  - 네 벤치마크 평균 +0.3~+1.8
+  - 보류 커리큘럼 R은 +10~+25(B만 R로 학습)
+- 통과 확률은 W1 약 45%, W2 약 35%, W3 약 75%, 안전 조건 약 80%이다. 전체 통과는 약 25–30%로 본다.
+
+### 실행 (큐)
+- **준비 블록** (`dev_st_s2` 바로 뒤, ST-1 seed 3 앞): 모두 학습이 아니라 데이터 준비다.
+  - `enc_nextqa16`(NExT-QA 1,308개 16프레임)
+  - `gen_ordoA_train`, `gen_ordoA_held`, `gen_ordoR_train`, `gen_ordoR_held`
+  - `replay16`, `enc_mb16`, `enc_tv16`
+  - `smoke_ordo`(B 혼합, 2 step × accum 2)
+  - `eval_base16_new`(base16에 새 벤치마크 추가)
+- **학습·평가 블록** (ST-1 seed 3 뒤, O 앞, 사용자 기본안 (b)): seed마다 `train_ordoA_s{k}`, `eval_ordoA_s{k}`, `train_ordoB_s{k}`, `eval_ordoB_s{k}`.
+- 중간 판정은 하지 않는다. seed 1이 끝나면 학습 곡선(CE의 출처별 평균, KL)과 A의 보류 커리큘럼 정확도만 기술용으로 본다.
