@@ -45,6 +45,7 @@ def main():
     cfg = LoraConfig(r=16, lora_alpha=32, lora_dropout=0.05, bias="none",
                      target_modules=r".*language_model.*\.(in_proj_qkv|in_proj_z|out_proj|q_proj|k_proj|v_proj|o_proj|gate_proj|up_proj|down_proj)$")
     pm = get_peft_model(m.model, cfg)
+    pm.train()        # HF gradient checkpointing is active only in training mode (as in train.py / train_ordo.py)
     inner = pm.base_model.model
     lm = inner.model
     m.model = inner
