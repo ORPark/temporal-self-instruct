@@ -134,6 +134,39 @@ def cam_qa(var, r_fmt, r_side):
     return q, ("A" if a_ == var else "B")
 
 
+OBJ_YN = {"move_left": "move to the left", "move_right": "move to the right", "move_up": "move up",
+          "move_down": "move down", "grow": "get bigger", "shrink": "get smaller",
+          "rot_cw": "rotate clockwise", "rot_ccw": "rotate counterclockwise"}                  # yes/no questions
+OBJ_MC = {"move_left": "It moves to the left.", "move_right": "It moves to the right.", "move_up": "It moves up.",
+          "move_down": "It moves down.", "grow": "It gets bigger.", "shrink": "It gets smaller.",
+          "rot_cw": "It rotates clockwise.", "rot_ccw": "It rotates counterclockwise."}           # MC options
+OBJ_STAY_YN = {"horiz": "stay in the same place", "vert": "stay in the same place",
+               "scale": "stay the same size", "rot": "keep the same orientation"}
+OBJ_STAY_MC = {"horiz": "It does not move.", "vert": "It does not move.",
+               "scale": "Its size does not change.", "rot": "It does not rotate."}
+
+
+def obj_qa(fam, name, variants, var, r_fmt, r_side, r_perm):
+    """Stage 15 arm O question for a synthetic object. variants = (dir_a, dir_b, "still"); var = the shown one.
+    yes/no: a moving variant asks its own or the reversed direction (50/50); the still variant asks a direction
+    (answer no) or the stay phrase (answer yes), 50/50. MC: always three options, the two directions and the
+    stay option, in an order drawn from r_perm; the reversed move is always a distractor."""
+    d = list(variants[:2])
+    if r_fmt < 0.5:
+        if var == "still":
+            if r_side < 0.5:
+                return f"Does the {name} {OBJ_YN[d[int(r_side * 4) % 2]]} in this video?\nAnswer yes or no.", "no"
+            return f"Does the {name} {OBJ_STAY_YN[fam]} in this video?\nAnswer yes or no.", "yes"
+        other = d[1] if var == d[0] else d[0]
+        asked = var if r_side < 0.5 else other
+        return f"Does the {name} {OBJ_YN[asked]} in this video?\nAnswer yes or no.", ("yes" if asked == var else "no")
+    opts = [OBJ_MC[d[0]], OBJ_MC[d[1]], OBJ_STAY_MC[fam]]
+    order = sorted(range(3), key=lambda i: random.Random(int(r_perm * 2 ** 31) + i).random())
+    gold = {d[0]: 0, d[1]: 1, "still": 2}[var]
+    q = f"What happens to the {name} in this video?\n" + "".join(f"{'ABC'[k]}. {opts[i]}\n" for k, i in enumerate(order)) + MC_TAIL
+    return q, "ABC"[order.index(gold)]
+
+
 SP_OPP = {"left": "right", "right": "left", "up": "down", "down": "up"}
 _IRREG_PL = {"men", "women", "people", "children", "kids", "police", "cattle", "sheep", "fish", "geese", "mice", "teeth", "feet"}
 
@@ -211,6 +244,10 @@ def main():
     ap.add_argument("--cam_lam", type=float, default=0.0, help="stage 15 M: synthetic camera-motion QA weight (own rng stream)")
     ap.add_argument("--cam_frac", type=float, default=0.4)
     ap.add_argument("--cam_meta", default="outputs/tsi/cam_motion.jsonl")
+    ap.add_argument("--obj_lam", type=float, default=0.0, help="stage 15 O: synthetic object-motion QA weight (own rng stream)")
+    ap.add_argument("--obj_frac", type=float, default=0.4)
+    ap.add_argument("--obj_meta", default="outputs/tsi/obj_motion.jsonl")
+    ap.add_argument("--obj_store", default="nextqa_obj")
     ap.add_argument("--sp_lam", type=float, default=0.0, help="stage 15 S: spatial-state self-instruct QA weight (own rng stream)")
     ap.add_argument("--sp_frac", type=float, default=0.8)
     ap.add_argument("--sp_path", default="outputs/tsi/spatial_labels.jsonl")
@@ -275,6 +312,11 @@ def main():
         for l in open(a.cam_meta, encoding="utf-8"):
             x = json.loads(l); cam[x["vid"]] = x["variants"]
         print(f"camera-motion videos: {len(cam)}", flush=True)
+    obj_rng, obj = random.Random(a.seed + 404), {}   # stage 15 arm O stream
+    if a.obj_lam > 0:
+        for l in open(a.obj_meta, encoding="utf-8"):
+            x = json.loads(l); obj[x["vid"]] = (x["family"], x["name"], tuple(x["variants"]))
+        print(f"object-motion videos: {len(obj)}", flush=True)
     if a.sp_lam > 0:
         for l in open(a.sp_path, encoding="utf-8"):
             x = json.loads(l)
@@ -562,6 +604,17 @@ def main():
                 cl = F.cross_entropy((hc[0, plc - 1:len(ids_c) - 1] @ W.T).float(), torch.tensor(ids_c[plc:], device=dev))
                 scaler.scale(a.cam_lam * cl / a.accum).backward()
                 rec.update(cam=cl.item())
+            if a.obj_lam > 0 and vid in obj and obj_rng.random() < a.obj_frac:
+                r_var, r_fmt, r_side, r_perm = (obj_rng.random() for _ in range(4))
+                fam, oname, ovs = obj[vid]; ovar = ovs[min(int(r_var * len(ovs)), len(ovs) - 1)]
+                oq, oans = obj_qa(fam, oname, ovs, ovar, r_fmt, r_side, r_perm)
+                enc_o = load_feats(MODEL_TAG, a.obj_store, f"{vid}__{ovar}", 8)
+                bo = m.build(enc_o, oq, order=list(range(enc_o["grid"][0])), answer=oans)
+                ids_o = bo["input_ids"]; plo = bo["prompt_len"]
+                ho = fwd([ids_o], [bo["feats"]], [list(bo["grid"])])
+                ol = F.cross_entropy((ho[0, plo - 1:len(ids_o) - 1] @ W.T).float(), torch.tensor(ids_o[plo:], device=dev))
+                scaler.scale(a.obj_lam * ol / a.accum).backward()
+                rec.update(obj=ol.item(), **({"obj_still": ol.item()} if ovar == "still" else {"obj_move": ol.item()}))
             if a.sp_lam > 0 and vid in sp and sp_rng.random() < a.sp_frac:
                 r_it, r_fmt, r_side = sp_rng.random(), sp_rng.random(), sp_rng.random()
                 subj, its = sp[vid]
