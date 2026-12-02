@@ -1730,3 +1730,34 @@ B − A로 판정한다. 세 seed 묶음이고, 문항 공동 부트스트랩 95
 - 스모크: GPU 큐 맨 앞에서 `--steps 1 --accum 4 --v_frac 1.0`으로 돌린다.
 - 큐: ST-1 seed 3 블록 뒤, arm O 앞에 넣는다. 순서는 `vseg_cam_s{1,2,3}`, 그다음 seed마다 `train_tmv` → `eval_tmv` → `dev_tmv` → `vseg_tmv`이다.
 - 시간: 약 12–13시간
+
+### 18단계 부록: 보류 벤치마크 평가 (2026-12-02 16:37, 결과 전 사전 등록)
+- **목적**: 방법 선택에 쓰지 않은 벤치마크에서도 오르는지 본다. TempCompass, Vinoground, TOMATO는 1~18단계 내내 방법을 고르는 데 썼기 때문이다.
+- **벤치마크**: MotionBench dev(정답 공개분 4,017문항), TVBench(Action Antonym을 뺀 9개 과제, 2,205문항).
+  - 17단계 눈 가리기 규칙대로 문항, 보기, 영상은 보지 않았다.
+  - 범주별 문항 수는 17단계에 이미 출력됐다(위반으로 기록). 범주별 결과는 결과가 나온 뒤에 기술용으로만 본다.
+- **설정**: 8프레임, 보기 log-likelihood, orig만, 문항은 공식 그대로.
+  - 결과는 run마다 별도 폴더 `<run>_ho`에 둔다. 요약 파일이 덮어써지지 않게 하기 위해서다.
+- **대상 run**:
+  - base
+  - LM-only `lm`(seed 1234, 예전 레시피라 `--exclude_dev` 없음), `lm_s2`
+  - TSI `tsn_s1–3`
+  - TSI+M `cam_s1–3`
+  - TSI+M+V `tmv_s1–3`
+- **비교** (`scripts/judge_heldout.py`): run 평균 정확도의 문항별 차이에 문항 부트스트랩 95% CI를 붙인다. 기술용이고 채택 관문은 아니다.
+  - tsi − base, tsi − lm, tsim − base, tmv − base, tmv − tsim
+- **결과 전 예측** (base 대비, 점):
+
+| 비교 | MotionBench | TVBench |
+|---|---|---|
+| LM-only − base | −1~+1 | −1~+2 |
+| TSI − base | −1~+2 | 0~+3 |
+| TSI − LM-only | 0~+1.5 | 0~+2 |
+| TSI+M − base | 0~+3 | +1~+4 |
+| TSI+M+V − TSI+M | −0.5~+1 | 0~+1.5 |
+
+- **읽는 규칙**: TSI+M+V − base의 CI 하한이 두 벤치마크 모두에서 0보다 크면 "설계에 쓰지 않은 벤치마크로 일반화된다"고 쓴다. 아니면 결과를 그대로 적는다.
+- **실행**: 큐에서 TSI-V 블록 뒤, arm O 앞에 넣는다.
+  - `enc_mb8`, `enc_tv8`(8프레임 인코딩)
+  - `ho_<run>` 12개
+  - 추정 시간은 run당 약 70–80분, 합계 약 15–17시간이다.
