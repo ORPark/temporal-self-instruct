@@ -1666,3 +1666,67 @@ B − A로 판정한다. 세 seed 묶음이고, 문항 공동 부트스트랩 95
     - MotionBench dev와 TVBench 프레임(8, 16장)
     - `nextqa64` 촘촘한 프레임
 - **큐 실행기 중단 기록**: 2026-12-01 17:46쯤 PC가 꺼지면서 큐 실행기가 멈췄다. `replay16`은 3,560개 중 2,947개까지 쓰고 끝났다. 12-02 15:22에 실행기를 다시 띄웠고, 남은 큐는 ST-1 seed 3 블록, 그다음 arm O다.
+
+## 18단계 TSI-V: 같은 순서 사실을 영상 쪽에서 묻기 (2026-12-02 16:05, 결과 전 사전 등록)
+
+### 사용자 결정과 방법의 정리 (2026-12-02)
+- 같은 예산 비교와 M 단독 run은 하지 않는다.
+- TSI를 하나의 방법으로 정리한다. 한 문장으로 쓰면: **영상의 시간 배열만으로 정답이 정해지는 순서 질문을, 외부 라벨이나 외부 모델 없이 만들어 답하게 연습시킨다.**
+- 세 구성은 같은 원리의 두 축이다.
+  - 상태의 출처: 모델이 스스로 서술한 사건(TSI 원형), 또는 알고 적용한 변환으로 만든 움직임(M)
+  - 질문 방향: 서술 고르기(원형, M), 또는 영상 고르기(V)
+- 다른 모델과의 비교는 18단계 결과를 본 뒤 정한다.
+
+### 동기 (12-02 결과 후 분석)
+- TSI와 TSI+M 뒤에도 Vinoground Video의 위치 편향을 뺀 정확도는 54–56%로, 베이스와 거의 같다. "앞 구간"으로 쏠리는 정도만 줄었다(베이스 92% → TSI 52–68%, TSI+M 39–49%).
+- TSI 질문은 영상 하나에 서술 두 개를 주는 형식(Text 형식)이다. 서술 하나에 영상 두 개를 주는 형식(Video 형식)은 학습한 적이 없다.
+- 그래서 같은 사실을 반대 방향으로 묻는다.
+
+### 학습 데이터 (, 별도 rng seed + 505)
+- 대상: TSI 풀 영상(half captions, Jaccard < 0.6, 617개)
+- 입력: 같은 영상의 두 클립을 한 입력에 넣는다.
+  - 원래 순서 [0, 1, 2, 3]과, 앞·뒤 절반을 바꾼 [2, 3, 0, 1](= "c2, then c1")이다.
+  - 두 클립의 순서는 50/50으로 정한다.
+  - 시각 표시는 8 slot 내내 증가한다.
+  - 구분 화면은 넣지 않는다. 평가의 2초 검은 화면과 형식을 다르게 하기 위해서다.
+  - 프레임을 다시 인코딩하지 않고 같은 8프레임 특징의 slot 순서만 바꾼다(TSI 반전과 같은 방식).
+- 질문 (형식 50/50):
+  - MC: `This video shows two clips, one after the other. Which clip shows "{c1}, then {c2}"?\nA. The first clip\nB. The second clip\nAnswer with the option's letter from the given choices directly.`
+  - YN: `This video shows two clips, one after the other. Does the {first|second} clip show "{c1}, then {c2}"?\nAnswer yes or no.` 묻는 클립은 50/50이다.
+  - 캡션은 TSI와 같이 첫 글자를 소문자로 바꾸고 끝 마침표를 뗀다.
+- 정답 위치와 yes/no는 구성상 50/50이다.
+
+### 학습
+- 기준 `cam_s{k}`(TSI + M, 15단계)와 같은 인자에 `--v_lam 1.0 --v_frac 0.5`를 더한다. 이름은 `tmv_s{k}`, seed는 1–3이다.
+- V가 별도 rng를 쓰므로 같은 seed의 LM 행, TSI 문항, M 문항은 `cam_s{k}`와 똑같다. V 문항만 더해진다(약 450개 추정).
+- 손실: L = L_LM + CE_TSI + CE_M + 1.0 · CE_V. CE는 답 토큰 + `<|im_end|>` + 줄바꿈에 대한 것이다. 로그 키는 `v`, `v_mc`, `v_yn`이다.
+
+### 평가
+- 표준: `eval_bench` orig + rev(TempCompass, Vinoground, TOMATO)와 dev
+- V 전용: `eval_bench --benches vinoground --subs video --perturb orig,feat_segswap`
+  - 결과는 `tmv_s{k}_vseg`에 둔다.
+  - 기준 어댑터에도 같은 평가를 해서 `cam_s{k}_vseg`에 둔다.
+
+### 판정 (결과 전 고정)
+- **V1 (주)**: 구간 교환 평균 Video 문항 정확도로 판정한다.
+  - 원래 순서와 두 구간을 바꾼 순서의 log-softmax를 정답 글자를 맞춰 더한 뒤 고른다. 위치 편향이 정확히 상쇄된다.
+  - tmv − cam의 세 seed 묶음 CI 하한 > 0이고, seed마다 > 0이어야 한다(`scripts/judge_v.py`).
+- **안전 조건** (`judge_seeds.py --pair tmv_s{k}:cam_s{k} --dev tmv_s{k}_dev:cam_s{k}_dev`): macro ≥ −0.5, Vino-Text(쌍 점수) ≥ −2, 짝수 유지 ≥ −3, dev ≥ −1. 모두 점추정 기준이다.
+- 통과 = V1 + 안전 조건. 경계 규칙(2026-11-30)을 적용한다.
+- 기술용: 교환 평균 P(첫 구간), 쌍 단위 교환 평균 Video 점수, Vino-Group, 원래 Video 점수, V 학습 곡선(`v_mc`, `v_yn`)
+- 참고값: 베이스의 교환 평균 Video 정확도 56.4%, P(첫 구간) 48.4%, 쌍 점수 21.6
+
+### 결과 전 예측
+- 학습: V 판단 손실은 101–150 step에서 0.40–0.60이다. TSI 원형(0.29)보다 높다. 두 클립을 비교해야 하기 때문이다.
+- V1: tmv − cam이 +2~+8이다. 통과 확률은 약 45%다.
+- 그 밖에(tmv − cam):
+  - 원래 Video 점수 +3~+10(편향 변화 포함), Group +1~+4, Text −1~+2
+  - macro 0~+1, 짝수 유지 −1~+1, dev ±0.5
+- 실패하면 이렇게 읽는다:
+  - 손실이 내려가지 않으면, 두 클립 비교 자체가 2B와 8 slot에는 어렵다는 뜻이다. 클립당 slot 수와 형식을 진단한다.
+  - 손실은 내려가는데 V1이 0 근처면, 학습 형식에서 평가 형식으로 전이가 안 된 것이다. 구분 화면을 넣는 변형 등을 본다.
+
+### 실행
+- 스모크: GPU 큐 맨 앞에서 `--steps 1 --accum 4 --v_frac 1.0`으로 돌린다.
+- 큐: ST-1 seed 3 블록 뒤, arm O 앞에 넣는다. 순서는 `vseg_cam_s{1,2,3}`, 그다음 seed마다 `train_tmv` → `eval_tmv` → `dev_tmv` → `vseg_tmv`이다.
+- 시간: 약 12–13시간

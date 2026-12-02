@@ -244,6 +244,8 @@ def main():
     ap.add_argument("--cam_lam", type=float, default=0.0, help="stage 15 M: synthetic camera-motion QA weight (own rng stream)")
     ap.add_argument("--cam_frac", type=float, default=0.4)
     ap.add_argument("--cam_meta", default="outputs/tsi/cam_motion.jsonl")
+    ap.add_argument("--v_lam", type=float, default=0.0, help="stage 18 TSI-V: TSI order fact asked from the video side (own rng stream)")
+    ap.add_argument("--v_frac", type=float, default=0.5)
     ap.add_argument("--obj_lam", type=float, default=0.0, help="stage 15 O: synthetic object-motion QA weight (own rng stream)")
     ap.add_argument("--obj_frac", type=float, default=0.4)
     ap.add_argument("--obj_meta", default="outputs/tsi/obj_motion.jsonl")
@@ -312,6 +314,8 @@ def main():
         for l in open(a.cam_meta, encoding="utf-8"):
             x = json.loads(l); cam[x["vid"]] = x["variants"]
         print(f"camera-motion videos: {len(cam)}", flush=True)
+    v_rng = random.Random(a.seed + 505)               # stage 18 TSI-V stream
+    assert a.v_lam == 0 or (a.tsi_lam > 0 and a.tsi_unit == "half"), "TSI-V needs the half-caption TSI pool"
     obj_rng, obj = random.Random(a.seed + 404), {}   # stage 15 arm O stream
     if a.obj_lam > 0:
         for l in open(a.obj_meta, encoding="utf-8"):
@@ -604,6 +608,35 @@ def main():
                 cl = F.cross_entropy((hc[0, plc - 1:len(ids_c) - 1] @ W.T).float(), torch.tensor(ids_c[plc:], device=dev))
                 scaler.scale(a.cam_lam * cl / a.accum).backward()
                 rec.update(cam=cl.item())
+            if a.v_lam > 0 and vid in tsi and v_rng.random() < a.v_frac:
+                # TSI-V (stage 18): the TSI order fact queried from the video side. Two clips of the same video
+                # in one input: the original and the one with its halves swapped ("c2, then c1"), in random
+                # order; which clip shows "c1, then c2"? Clock keeps increasing across both clips; no separator
+                # frame (unlike the Vinoground concat protocol).
+                r_pos, r_fmt, r_ask = v_rng.random(), v_rng.random(), v_rng.random()
+                vc1, vc2 = tsi[vid]
+                lo_ = lambda t: t[0].lower() + t[1:] if t else t
+                hT = T // 2
+                o_true, o_swap = list(range(T)), list(range(hT, T)) + list(range(hT))
+                first_true = r_pos < 0.5
+                v_order = (o_true + o_swap) if first_true else (o_swap + o_true)
+                ts0 = list(enc["ts"][:T]); dts = ts0[1] - ts0[0]
+                v_ts = ts0 + [ts0[-1] + dts * (k + 1) for k in range(T)]
+                stmt = f'"{lo_(vc1)}, then {lo_(vc2)}"'
+                head = "This video shows two clips, one after the other. "
+                if r_fmt < 0.5:
+                    vq = head + f"Which clip shows {stmt}?\nA. The first clip\nB. The second clip\n" + MC_TAIL
+                    vans = "A" if first_true else "B"
+                else:
+                    ask_first = r_ask < 0.5
+                    vq = head + f"Does the {'first' if ask_first else 'second'} clip show {stmt}?\nAnswer yes or no."
+                    vans = "yes" if ask_first == first_true else "no"
+                bv = m.build(enc, vq, order=v_order, ts=v_ts, answer=vans)
+                ids_v = bv["input_ids"]; plv = bv["prompt_len"]
+                hv = fwd([ids_v], [bv["feats"]], [list(bv["grid"])])
+                vl = F.cross_entropy((hv[0, plv - 1:len(ids_v) - 1] @ W.T).float(), torch.tensor(ids_v[plv:], device=dev))
+                scaler.scale(a.v_lam * vl / a.accum).backward()
+                rec.update(v=vl.item(), **({"v_mc": vl.item()} if r_fmt < 0.5 else {"v_yn": vl.item()}))
             if a.obj_lam > 0 and vid in obj and obj_rng.random() < a.obj_frac:
                 r_var, r_fmt, r_side, r_perm = (obj_rng.random() for _ in range(4))
                 fam, oname, ovs = obj[vid]; ovar = ovs[min(int(r_var * len(ovs)), len(ovs) - 1)]
