@@ -246,6 +246,7 @@ def main():
     ap.add_argument("--cam_meta", default="outputs/tsi/cam_motion.jsonl")
     ap.add_argument("--v_lam", type=float, default=0.0, help="stage 18 TSI-V: TSI order fact asked from the video side (own rng stream)")
     ap.add_argument("--v_frac", type=float, default=0.5)
+    ap.add_argument("--v_rev_prob", type=float, default=0.0, help="TSI-V: share of items asking 'c2, then c1' (answer = swapped clip)")
     ap.add_argument("--obj_lam", type=float, default=0.0, help="stage 15 O: synthetic object-motion QA weight (own rng stream)")
     ap.add_argument("--obj_frac", type=float, default=0.4)
     ap.add_argument("--obj_meta", default="outputs/tsi/obj_motion.jsonl")
@@ -614,29 +615,36 @@ def main():
                 # order; which clip shows "c1, then c2"? Clock keeps increasing across both clips; no separator
                 # frame (unlike the Vinoground concat protocol).
                 r_pos, r_fmt, r_ask = v_rng.random(), v_rng.random(), v_rng.random()
+                # amendment (12-02, before any TSI-V eval): with prob v_rev_prob the statement is "c2, then c1"
+                # and the answer is the swapped clip, so "pick the clip without a jump cut" stops predicting it.
+                v_rev = a.v_rev_prob > 0 and v_rng.random() < a.v_rev_prob
                 vc1, vc2 = tsi[vid]
+                if v_rev:
+                    vc1, vc2 = vc2, vc1
                 lo_ = lambda t: t[0].lower() + t[1:] if t else t
                 hT = T // 2
                 o_true, o_swap = list(range(T)), list(range(hT, T)) + list(range(hT))
                 first_true = r_pos < 0.5
                 v_order = (o_true + o_swap) if first_true else (o_swap + o_true)
+                stmt_first = first_true != v_rev     # is the clip that matches the statement the first one?
                 ts0 = list(enc["ts"][:T]); dts = ts0[1] - ts0[0]
                 v_ts = ts0 + [ts0[-1] + dts * (k + 1) for k in range(T)]
                 stmt = f'"{lo_(vc1)}, then {lo_(vc2)}"'
                 head = "This video shows two clips, one after the other. "
                 if r_fmt < 0.5:
                     vq = head + f"Which clip shows {stmt}?\nA. The first clip\nB. The second clip\n" + MC_TAIL
-                    vans = "A" if first_true else "B"
+                    vans = "A" if stmt_first else "B"
                 else:
                     ask_first = r_ask < 0.5
                     vq = head + f"Does the {'first' if ask_first else 'second'} clip show {stmt}?\nAnswer yes or no."
-                    vans = "yes" if ask_first == first_true else "no"
+                    vans = "yes" if ask_first == stmt_first else "no"
                 bv = m.build(enc, vq, order=v_order, ts=v_ts, answer=vans)
                 ids_v = bv["input_ids"]; plv = bv["prompt_len"]
                 hv = fwd([ids_v], [bv["feats"]], [list(bv["grid"])])
                 vl = F.cross_entropy((hv[0, plv - 1:len(ids_v) - 1] @ W.T).float(), torch.tensor(ids_v[plv:], device=dev))
                 scaler.scale(a.v_lam * vl / a.accum).backward()
-                rec.update(v=vl.item(), **({"v_mc": vl.item()} if r_fmt < 0.5 else {"v_yn": vl.item()}))
+                rec.update(v=vl.item(), **({"v_mc": vl.item()} if r_fmt < 0.5 else {"v_yn": vl.item()}),
+                           **({"v_r": vl.item()} if v_rev else {"v_f": vl.item()}))
             if a.obj_lam > 0 and vid in obj and obj_rng.random() < a.obj_frac:
                 r_var, r_fmt, r_side, r_perm = (obj_rng.random() for _ in range(4))
                 fam, oname, ovs = obj[vid]; ovar = ovs[min(int(r_var * len(ovs)), len(ovs) - 1)]
