@@ -1804,3 +1804,11 @@ B − A로 판정한다. 세 seed 묶음이고, 문항 공동 부트스트랩 95
 - 정답이 항상 끊김 없는 클립인 구조적 혼동은 모델이 쓰든 안 쓰든 설계에 존재하고, 뒤집기는 그 혼동을 구조적으로 없앤다. 진단상 원래 설계로도 뒤집은 문장에 일반화하므로 학습 신호에 드는 비용이 거의 없다.
 - 판정 기준, 가드, 보류 평가 사전 등록은 그대로다. `smoke_v2`(2스텝)에서 v_f, v_r 기록과 메모리 4.62 GB, 정상 저장을 확인했다.
 - 근사 동의어 자막 쌍 한계: 학습 영상 기준으로 두 문장을 모두 맞힌 비율이 87%라 풀 수 없는 문항은 많아야 13% 수준이다.
+
+### 운영 기록: 공유 venv 삭제와 복구 (2026-12-02 23:35)
+
+- 우리 `.venv`는 torch, transformers 등을 `_shared_torch.pth`로 `Study-Temporal_Reference_Detection/.venv`에서 빌려 쓰고 있었다. 그 venv가 12-02 23:00쯤 정리되며 삭제됐다(그 폴더의 `requirements-lock.txt`, "정리 전 pip freeze --all").
+- 영향: 23:24 TVBench 인코딩이 `No module named 'torch'`로 즉시 실패. 실행 중이던 `st1_st_s3`는 이미 import한 상태라 계속 돌았다. 큐 맨 앞에 STOP을 넣어 이후 작업이 연달아 실패하며 큐가 비는 것을 막았다.
+- 복구: 그 lock 파일과 같은 버전을 우리 `.venv`에 직접 설치했다(torch 2.14.1+cu126을 PyTorch cu126 인덱스에서, 나머지는 `jobs/venv_lock_from_trd.txt`; trd, pip, setuptools 줄 제외). `pip check` 이상 없음, CUDA 정상. `_shared_torch.pth`는 `jobs/_shared_torch.pth.removed_1202`로 옮겨 이제 다른 프로젝트 정리에 영향받지 않는다. 버전이 실험 00~17 및 지금까지의 모든 run과 같으므로 결과 비교에는 영향이 없다.
+- 회귀 확인: 큐 맨 앞 `venv_check`(`jobs/venv_check.sh`)가 기본 모델로 TempCompass 3개 영상을 다시 채점해 `outputs/eval/base`와 비교한다. 옵션 로그우도 차이가 1e-2 이상이면 큐를 다시 STOP한다.
+- 곁들여: GPU가 생성 평가로 절반만 쓰일 때 비전 인코더 전용 작업을 옆에서 돌린다(`jobs/side_vision*.sh`, 기록 `logs/side.log`). MotionBench 8프레임 인코딩은 22:06–23:24에 끝났고 TVBench는 23:34에 다시 시작했다. 메인 생성 평가는 40문항당 7.8분에서 10.8분으로 느려졌다. arm O 클립 생성은 학습·평가와 겹칠 위험이 있어 메인 큐에 둔다.
