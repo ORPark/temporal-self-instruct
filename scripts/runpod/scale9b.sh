@@ -46,11 +46,14 @@ on_exit(){
   [ "${AUTO_STOP:-0}" = "1" ] && [ "${DRY:-0}" != "1" ] || return 0
   if [ "$rc" != "0" ]; then log "FAILED: pod stops in 20 min unless logs/.hold exists"; sleep 1200; [ -f logs/.hold ] && { log "HOLD: not stopping"; return 0; }; fi
   log "AUTO_STOP: stopping pod ${RUNPOD_POD_ID:-?}"
-  runpodctl stop pod "${RUNPOD_POD_ID}" >> logs/scale9b.log 2>&1 || log "AUTO_STOP failed (runpodctl or RUNPOD_POD_ID missing)"
+  runpodctl pod stop "${RUNPOD_POD_ID}" >> logs/scale9b.log 2>&1 || runpodctl stop pod "${RUNPOD_POD_ID}" >> logs/scale9b.log 2>&1     || log "AUTO_STOP failed (runpodctl or RUNPOD_POD_ID missing)"
 }
 trap on_exit EXIT
 
 log "model=$VTC_MODEL dtype=$VTC_DTYPE arms=[$ARMS] seeds=[$SEEDS] holdout=$HOLDOUT V=[$V] gpu_mem=${MEM}MiB gc=$GC max_batch=$MB"
+
+# 0. environment (inside the AUTO_STOP trap, so a failed install does not leave the GPU idling)
+if stage setup; then run bash scripts/runpod/setup.sh; fin setup; fi
 
 # 1. NExT-QA first: frames -> 9B features -> 9B half captions
 if stage data_nextqa; then
