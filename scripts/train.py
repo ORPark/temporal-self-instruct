@@ -247,9 +247,10 @@ def main():
     ap.add_argument("--v_lam", type=float, default=0.0, help="stage 18 TSI-V: TSI order fact asked from the video side (own rng stream)")
     ap.add_argument("--v_frac", type=float, default=0.5)
     ap.add_argument("--v_rev_prob", type=float, default=0.0, help="TSI-V: share of items asking 'c2, then c1' (answer = swapped clip)")
-    ap.add_argument("--v_fmt", choices=("concat", "evalfmt"), default="concat",
+    ap.add_argument("--v_fmt", choices=("concat", "evalfmt", "rand"), default="concat",
                     help="TSI-V input: concat = stage 18 (two 4-slot clips, no separator); evalfmt = stage 18b TSI-V2 "
-                         "(Vinoground-like layout from make_v2_feats.py: 3-4 frames per clip, black frame in 60%%)")
+                         "(Vinoground-like layout from make_v2_feats.py: 3-4 frames per clip, black frame in 60%%); "
+                         "rand = stage 18c (layouts uniform, separator none/black/gray, two phrasings per case)")
     ap.add_argument("--obj_lam", type=float, default=0.0, help="stage 15 O: synthetic object-motion QA weight (own rng stream)")
     ap.add_argument("--obj_frac", type=float, default=0.4)
     ap.add_argument("--obj_meta", default="outputs/tsi/obj_motion.jsonl")
@@ -643,6 +644,21 @@ def main():
                     v_order, v_ts = list(range(enc_v["grid"][0])), None
                     if lay != "mid":
                         head = "This video shows two clips separated by a black frame. "
+                elif a.v_fmt == "rand":
+                    # stage 18c (layout-randomized TSI-V): no benchmark statistics. Three draws after the v_rev draw:
+                    # layout mid/k3/k4 uniform; separator black or gray 50/50 (k3/k4 only); phrasing 50/50
+                    r_lay, r_sep, r_head = v_rng.random(), v_rng.random(), v_rng.random()
+                    lay = ("mid", "k3", "k4")[min(int(r_lay * 3), 2)]
+                    sep = None if lay == "mid" else ("black" if r_sep < 0.5 else "gray")
+                    if sep == "gray":
+                        lay += "g"
+                    heads = (("This video shows two clips separated by a {c} frame. ",
+                              "This video contains two clips with a blank {c} screen between them. ") if sep else
+                             ("This video shows two clips, one after the other. ",
+                              "This video is made of two clips played back to back. "))
+                    head = heads[int(r_head < 0.5)].format(c=sep)
+                    enc_v = load_feats(MODEL_TAG, "nextqa_v2", f"{vid}__{lay}_{'t' if first_true else 's'}", 8)
+                    v_order, v_ts = list(range(enc_v["grid"][0])), None
                 else:
                     enc_v = enc
                 if r_fmt < 0.5:

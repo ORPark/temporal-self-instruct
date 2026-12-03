@@ -9,7 +9,8 @@ Layouts (8 frames, ViT temporal patch 2 -> 4 slots):
   mid : clipA(4) + clipB(4)
   k3  : clipA(3) + black + clipB(4)
   k4  : clipA(4) + black + clipB(3)
-Each layout is encoded with the first clip original (_t) and with the first clip swapped (_s): 6 inputs per video.
+  k3g, k4g: as k3, k4 with a mid-gray (128) separator (stage 18c, layout-randomized TSI-V)
+Each layout is encoded with the first clip original (_t) and with the first clip swapped (_s): 10 inputs per video.
 The clock is the video's original sample clock (increasing), as for the Vinoground concat features.
 Output: data/feats/<model>/nextqa_v2_f8/<vid>__<layout>_<t|s>.pt
 usage: make_v2_feats.py [--limit N] [--store nextqa_v2] [--cpu]"""
@@ -21,7 +22,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from vtc.core import VTModel, load_video, feat_path, MODEL_TAG
 from probe_v import tsi_pool
 
-LAYOUTS = {"mid": (4, False, 4), "k3": (3, True, 4), "k4": (4, True, 3)}
+LAYOUTS = {"mid": (4, None, 4), "k3": (3, "black", 4), "k4": (4, "black", 3),
+           "k3g": (3, "gray", 4), "k4g": (4, "gray", 3)}
+SEP = {"black": 0, "gray": 128}
 
 
 def clip(n, original, vid):
@@ -33,10 +36,10 @@ def clip(n, original, vid):
 
 
 def frame_order(layout, first_original, vid):
-    nA, blk, nB = LAYOUTS[layout]
+    nA, sep, nB = LAYOUTS[layout]
     A = clip(nA, first_original, vid)
     B = clip(nB, not first_original, vid)
-    return A + (["black"] if blk else []) + B
+    return A + ([sep] if sep else []) + B
 
 
 def main():
@@ -57,11 +60,12 @@ def main():
         if all(os.path.exists(p) for p in outs.values()):
             continue
         arr, idx, fps = load_video("nextqa", vid, 8)
-        black = np.zeros_like(arr[0])
         for (lay, ft), p in outs.items():
+            if os.path.exists(p):
+                continue
             order = frame_order(lay, ft, vid)
             assert len(order) == 8, (lay, order)
-            seq = np.stack([black if k == "black" else arr[k] for k in order])
+            seq = np.stack([np.full_like(arr[0], SEP[k]) if isinstance(k, str) else arr[k] for k in order])
             torch.save(m.encode(seq, idx, fps), p)
             n_new += 1
         if (i + 1) % 50 == 0:

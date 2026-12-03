@@ -1950,3 +1950,43 @@ B − A로 판정한다. 세 seed 묶음이고, 문항 공동 부트스트랩 95
   - `enc_v2`(GPU 비전, 영상당 입력 6개)
   - 그다음 seed마다 `train_tv2` → `eval_tv2` → `dev_tv2` → `vseg_tv2`
 - 시간: 인코딩 약 1시간, seed 3개 약 12–13시간.
+
+## 18c단계 TSI-V 배치 무작위화 (2026-12-03 20:30, 결과 전 사전 등록)
+
+### 동기 (사용자와 논의, 12-03)
+- 18b(TSI-V2)는 Vinoground 입력에서 잰 배치 비율(검은 프레임 60%, 위치 3:4 = 2:1)까지 맞췄다. 그래서 Vinoground가 오르더라도 "벤치마크 맞춤"이라는 비판을 피하기 어렵다. 18b는 진단 실험(형식 차이가 원인인가)으로 둔다.
+- 18c는 벤치마크 수치를 쓰지 않는다. "여러 클립을 이어 붙인 입력 일반"에 대한 연습으로 만들고, Vinoground는 그중 한 경우로 본다.
+- 사용자 결정: 18b와 18c를 모두 돌린다.
+
+### 18b와 다른 점 (`train.py --v_fmt rand`)
+- 배치: mid, k3, k4를 1/3씩 고른다. k3와 k4는 구분 화면을 검정과 회색(128)에서 50/50으로 고른다. 결과적으로 구분 없음, 검정, 회색이 각 1/3이다.
+- 특징은 `make_v2_feats.py`의 `k3g`, `k4g`(회색)를 더해 영상당 10개, 총 6,170개다.
+- 머리말 (50/50):
+  - 구분 화면이 있을 때: `This video shows two clips separated by a {black|gray} frame. ` / `This video contains two clips with a blank {black|gray} screen between them. `
+  - 없을 때: `This video shows two clips, one after the other. ` / `This video is made of two clips played back to back. `
+- 추첨: v_rev 다음에 v_rng에서 3번 뽑는다(배치, 구분 화면 색, 문구).
+- 그 밖(문항, 보기, MC/YN, v_rev_prob 0.5, 손실, 학습 인자, seed)은 18b와 같다. 이름은 `tvr_s{k}`다.
+- 점검: 추첨 30,000번에서 각 배치·문구가 의도한 비율(8.3%씩, mid 16.6%씩)로 나왔다. 회색 배치의 프레임 순서도 확인했다.
+
+### 판정 (결과 전 고정)
+- V1 (주): tvr − cam. 규칙, 안전 조건, 경계 규칙은 18b와 같다.
+- 기술용:
+  - tvr − tv2: 벤치마크 비율을 맞춘 효과(`judge_v.py --pair tvr_s{k}_vseg:tv2_s{k}_vseg`)
+  - tvr − tmv
+  - 캡션 반응
+- 읽는 규칙:
+  - tvr − tv2의 CI가 0을 포함하면, 벤치마크 비율 맞춤은 필요 없다고 본다. 논문의 방법은 tvr로 쓴다.
+  - tv2 − tvr의 CI 하한이 0보다 크면, 이득이 평가 배치를 맞춘 데 달려 있다고 본다. 이 경우 "형식 민감도" 결과로 보고하고 방법의 이득으로 쓰지 않는다.
+- 보류 벤치마크(`ho_tvr_s1–3`)는 V1이 통과 또는 경계일 때 넣는다.
+
+### 결과 전 예측
+- V 손실(101–150 step) 0.10–0.20
+- V1 tvr − cam +0.5~+4, 통과 확률 약 30%
+- tvr − tv2 −1.5~+0.5
+- 캡션 반응은 tv2와 비슷하다(±3).
+- macro, 짝수 유지, dev는 18b 예측과 같다.
+
+### 실행
+- `enc_v2`가 회색 배치까지 함께 인코딩한다(10개/영상, 약 1.5시간).
+- 큐 순서: ho_* → enc_v2 → tv2_s1–3 → tvr_s1–3 → arm O
+- 시간: tvr 블록 약 12–13시간
