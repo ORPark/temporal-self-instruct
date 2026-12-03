@@ -12,10 +12,13 @@
 # usage:  bash scripts/runpod/scale9b.sh            then later, if needed:  V=tvr bash scripts/runpod/scale9b.sh
 # env:    VTC_MODEL (default Qwen/Qwen3.5-9B)  ARMS (default "lm tsn cam")  SEEDS (default "1 2 3")  HOLDOUT (1)
 #         V (empty | tvr | tv2)  GC (default 1 below 40 GB of GPU memory, else 0)  DRY=1 prints commands only
+#         AUTO_STOP=1: stop this pod when the script ends (success: at once; failure: after 20 min unless
+#         logs/.hold exists), so an unattended GPU never idles; the /workspace volume is kept
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 export VTC_MODEL=${VTC_MODEL:-Qwen/Qwen3.5-9B} VTC_DTYPE=${VTC_DTYPE:-bf16} PY=python
 export HF_HUB_ENABLE_HF_TRANSFER=1 PYTHONUNBUFFERED=1 PYTHONIOENCODING=utf-8
+export HF_HOME=${HF_HOME:-$(cd .. && pwd)/hf_cache}     # on the pod volume, so a stopped pod keeps the model
 ARMS=${ARMS:-"lm tsn cam"}
 SEEDS=${SEEDS:-"1 2 3"}
 HOLDOUT=${HOLDOUT:-1}
@@ -37,13 +40,22 @@ dv(){ run python scripts/eval_bench.py --benches nextqa_dev --perturb orig --max
 ho(){ run python scripts/eval_bench.py --benches motionbench,tvbench --perturb orig --max_batch "$MB" --out "outputs/eval/$1" "${@:2}"; }
 vs(){ run python scripts/eval_bench.py --benches vinoground --subs video --perturb orig,feat_segswap --max_batch "$MB" --out "outputs/eval/$1" "${@:2}"; }
 ad(){ echo "--adapter outputs/train/$1/adapter"; }
+on_exit(){
+  rc=$?
+  log "EXIT rc=$rc"
+  [ "${AUTO_STOP:-0}" = "1" ] && [ "${DRY:-0}" != "1" ] || return 0
+  if [ "$rc" != "0" ]; then log "FAILED: pod stops in 20 min unless logs/.hold exists"; sleep 1200; [ -f logs/.hold ] && { log "HOLD: not stopping"; return 0; }; fi
+  log "AUTO_STOP: stopping pod ${RUNPOD_POD_ID:-?}"
+  runpodctl stop pod "${RUNPOD_POD_ID}" >> logs/scale9b.log 2>&1 || log "AUTO_STOP failed (runpodctl or RUNPOD_POD_ID missing)"
+}
+trap on_exit EXIT
 
 log "model=$VTC_MODEL dtype=$VTC_DTYPE arms=[$ARMS] seeds=[$SEEDS] holdout=$HOLDOUT V=[$V] gpu_mem=${MEM}MiB gc=$GC max_batch=$MB"
 
 # 1. NExT-QA first: frames -> 9B features -> 9B half captions
 if stage data_nextqa; then
   run python scripts/download.py "model:$VTC_MODEL" nextqa
-  run env VTC_MAXPIX=129600 python scripts/extract_frames.py data/raw/llava_video/0_30_s_nextqa/0_30_s_nextqa_videos_1.tar.gz data/frames/nextqa 8,16 --workers "$W"
+  run env VTC_MAXPIX=129600 python scripts/extract_frames.py data/raw/llava_video/0_30_s_nextqa/0_30_s_nextqa_videos_1.tar.gz data/frames/nextqa 8 --workers "$W"
   run rm -f data/raw/llava_video/0_30_s_nextqa/0_30_s_nextqa_videos_1.tar.gz
   fin data_nextqa
 fi
@@ -58,12 +70,12 @@ fi
 # 2. benchmarks + camera-motion clips (arm M), all encoded by the 9B vision tower
 if stage data_bench; then
   run python scripts/download.py tempcompass vinoground vinoground_concat tomato_meta
-  run python scripts/extract_frames.py data/raw/tempcompass/tempcompass_videos.zip data/frames/tempcompass 8,16 --workers "$W"
-  run python scripts/extract_frames.py data/raw/vinoground/vinoground_videos.zip data/frames/vinoground 8,16 --workers "$W"
-  run python scripts/extract_frames.py data/raw/vinoground/vinoground_videos_concated.zip data/frames/vinoground_concat 8,16 --workers "$W"
+  run python scripts/extract_frames.py data/raw/tempcompass/tempcompass_videos.zip data/frames/tempcompass 8 --workers "$W"
+  run python scripts/extract_frames.py data/raw/vinoground/vinoground_videos.zip data/frames/vinoground 8 --workers "$W"
+  run python scripts/extract_frames.py data/raw/vinoground/vinoground_videos_concated.zip data/frames/vinoground_concat 8 --workers "$W"
   for n in 1 2 3; do
     run python scripts/download.py "tomato_part$n"
-    run env VTC_IDMODE=relpath python scripts/extract_frames.py "data/raw/tomato/part_00$n.zip" data/frames/tomato 8,16 --workers "$W"
+    run env VTC_IDMODE=relpath python scripts/extract_frames.py "data/raw/tomato/part_00$n.zip" data/frames/tomato 8 --workers "$W"
     run rm -f "data/raw/tomato/part_00$n.zip"
   done
   run rm -f data/raw/tempcompass/tempcompass_videos.zip data/raw/vinoground/*.zip
