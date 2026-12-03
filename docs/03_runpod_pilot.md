@@ -1,3 +1,59 @@
+# 19단계: 9B 규모, Runpod 한 번으로 끝내기 (2026-12-04 00:30 초안, 사용자 승인 전, 결과 전)
+
+> 아래의 2026-11-23 파일럿 절차서는 이 계획으로 대체한다. 실행 스크립트는 `scripts/runpod/scale9b.sh`이다.
+
+## 목적
+- **H19a**: TSI가 9B에서도 의미 있는가(TSI − LM-only).
+- **H19b**: M(카메라 움직임)이 9B에서도 TSI 위에 더해지는가(TSI+M − TSI).
+- **H19c**: 2B TSI의 병목이 캡션 품질인가. 9B가 쓴 캡션으로 2B를 학습한다(로컬).
+- 같은 세션에서 보류 벤치마크(MotionBench dev, TVBench)까지 본다. V는 2B 18b/18c 판정이 통과 또는 경계일 때만 같은 pod에 이어 붙인다(`V=tvr|tv2`).
+
+## 설계
+- **pod 1회, 재개 가능 스크립트**(단계마다 `.done` 표시).
+  1. NExT-QA 프레임 → 9B 특징 → 9B 반쪽 캡션. 캡션은 바로 `results/half_captions_9b.jsonl`로 받아 둔다.
+  2. 벤치마크 프레임, 9B 특징, 카메라 합성 클립(`make_cam_motion.py`, 9B 비전)
+  3. base 평가(orig + rev), dev
+  4. `lm`, `tsn`, `cam` × seed 1–3(seed 교차 순서). 학습 직후 평가와 dev를 돈다.
+  5. 보류 벤치마크: base와 9개 run
+  6. (조건부) V arm과 기준 vseg_cam
+- **레시피**: 로컬과 같다. `--steps 150 --accum 8 --lr 1e-4 --rank 16 --lam 0 --exclude_dev 1`
+  - tsn: `--tsi_lam 1.0 --tsi_frac 0.5 --tsi_rev_prob 0`
+  - cam: tsn + `--cam_lam 1.0`
+  - bf16, GPU 메모리 40 GB 이상이면 gradient checkpointing을 끈다(같은 계산, 속도만 다름).
+- **TSI 캡션은 9B 자신의 것이다**(self-instruct). 프레임(480×270, 8장), 절반 분할(프레임 0–3, 4–7), 프롬프트, greedy 디코딩은 2B와 같다.
+- **H19c 로컬 run** `tsn9c_s{1,2,3}`: tsn 레시피에 `--tsi_path outputs/tsi/half_captions_9b.jsonl`만 바꾼다. TSI 표본 수는 `match_frac.py`로 같은 seed의 tsn에 가장 가까운 0.05 단위 tsi_frac에 맞춘다(14단계 R 규칙).
+
+## 판정 (결과 전 고정, `judge_seeds.py`, 같은 seed 기준, 3 seed)
+- **H19a**: tsn − lm
+  - 사용 개선: 홀수 moved hit 묶음 CI 하한 > 0, 세 seed 모두 > 0
+  - 성능 개선: macro 묶음 CI 하한 > 0, 세 seed 모두 > 0
+  - 안전 조건: 짝수 유지 ≥ −3, dev ≥ −1. 사용 개선으로 통과할 때는 macro ≥ −0.5도 요구한다.
+  - 통과 = 안전 조건 + (사용 또는 성능)
+- **H19b**: cam − tsn, 기준은 H19a와 같다.
+- **H19c**: tsn9c − tsn(2B, 로컬), 기준은 H19a와 같다.
+  - 통과하면 2B TSI의 병목에 캡션 품질이 포함된다고 쓴다.
+  - CI가 0을 포함하면 캡션 품질은 주 병목이 아니라고 쓴다(14단계 R과 함께 읽는다).
+- **보류 벤치마크** (`judge_heldout.py`, 기술용): tsn − lm, cam − lm, cam − base. 두 벤치마크 모두에서 CI 하한 > 0이면 "9B에서도 설계에 쓰지 않은 벤치마크로 일반화된다"고 쓴다.
+- 경계 규칙(2026-11-30)을 적용한다.
+
+## 결과 전 예측
+- 9B base는 2B base보다 macro +8~15 높다.
+- H19a: moved hit +3~+8, macro +0.5~+2, 통과 확률 약 55%. base가 강해진 만큼 2B(+8 안팎)보다 작다.
+- H19b: moved hit +4~+8, macro +0.5~+1.5, 통과 확률 약 60%.
+- H19c: moved hit +0~+2, macro ±0.7, 통과 확률 약 20%.
+- 9B 캡션의 Jaccard < 0.6 통과 수는 650–720이다(2B 617/818).
+- 보류 벤치마크 cam − base: MotionBench −1~+2, TVBench +1~+4.
+
+## 자원과 중단 규칙
+- **GPU**: RTX A6000 48 GB, community, $0.33/h. 12-04 00:20 get-capacity 조회 기준 재고 Low이고, 잔액은 $18.03이다.
+  - 없으면 L40S 48 GB community $0.79/h를 쓴다. 이 경우 V는 빼야 잔액 안에 든다.
+- **추정 (A6000)**: 본편 약 29시간(약 $9.6), V를 붙이면 약 8시간(약 $2.6) 추가.
+- **첫 학습이 끝나면 시간을 재서 비용을 다시 계산하고 보고한다.** 추정의 2배를 넘으면 멈추고 원인을 본다.
+- 끝나면 pod를 바로 정지하고 삭제한다.
+- 디스크: container 200 GB(모델 19 GB, 프레임 약 13 GB, 9B 특징 약 40 GB, 여유).
+
+---
+
 # 9B 규모 파일럿 (Runpod) — 실행 절차서
 
 > **2026-11-23 보류: 통합 논문 설계 확정 후 통합 arm으로 재설계.** (Pod 미생성. 조회 시점 계정에 Pod·네트워크 볼륨·엔드포인트 없음, 잔액 $18.03)
