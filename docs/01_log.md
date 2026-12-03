@@ -1812,3 +1812,30 @@ B − A로 판정한다. 세 seed 묶음이고, 문항 공동 부트스트랩 95
 - 복구: 그 lock 파일과 같은 버전을 우리 `.venv`에 직접 설치했다(torch 2.14.1+cu126을 PyTorch cu126 인덱스에서, 나머지는 `jobs/venv_lock_from_trd.txt`; trd, pip, setuptools 줄 제외). `pip check` 이상 없음, CUDA 정상. `_shared_torch.pth`는 `jobs/_shared_torch.pth.removed_1202`로 옮겨 이제 다른 프로젝트 정리에 영향받지 않는다. 버전이 실험 00~17 및 지금까지의 모든 run과 같으므로 결과 비교에는 영향이 없다.
 - 회귀 확인: 큐 맨 앞 `venv_check`(`jobs/venv_check.sh`)가 기본 모델로 TempCompass 3개 영상을 다시 채점해 `outputs/eval/base`와 비교한다. 옵션 로그우도 차이가 1e-2 이상이면 큐를 다시 STOP한다.
 - 곁들여: GPU가 생성 평가로 절반만 쓰일 때 비전 인코더 전용 작업을 옆에서 돌린다(`jobs/side_vision*.sh`, 기록 `logs/side.log`). MotionBench 8프레임 인코딩은 22:06–23:24에 끝났고 TVBench는 23:34에 다시 시작했다. 메인 생성 평가는 40문항당 7.8분에서 10.8분으로 느려졌다. arm O 클립 생성은 학습·평가와 겹칠 위험이 있어 메인 큐에 둔다.
+
+## 16단계 ST-1a' 판정 (3 seed, 2026-12-03 11:38)
+
+실행: `judge_seeds.py --pair st_s{k}:tsn_s{k} --dev st_s{k}_dev:tsn_s{k}_dev` → `outputs/judge/stage16_st1_bench.json`, 이어 `judge_st1.py` → `outputs/judge/stage16_st1.json`. 규칙은 사전 등록 그대로(합산 CI 하한 > 0 이고 세 seed 모두 > 0).
+
+| 가설 | 차이 | 95% CI | seed별 | 문자 그대로의 규칙 | 읽기 |
+|---|---|---|---|---|---|
+| H17a st self − tsn D (KTH+TOMATO 240) | +0.14 | [−5.14, +5.42] | −0.42, +4.58, −3.75 | 미달 | 효과 없음 |
+| H17a st self − stc D | −4.17 | [−8.75, +0.83] | −6.25, −2.50, −3.75 | 미달 | 대조군이 더 높음 |
+| H17b st forced − base forced (KTH+TOMATO) | +4.58 | [−1.67, +11.11] | +7.50, +3.75, +2.50 | 미달 | **경계**: seed는 모두 양수, CI 하한만 0 아래. 사용자 결정 |
+| H17c st self − tsn D (MVBench 200) | −9.00 | [−16.17, −1.33] | −10.5, −10.0, −6.5 | 미달 | 분명히 더 낮음 |
+| H17d σ 반응 st − stc (홀수 174) | −1.53 | [−6.90, +4.21] | −10.92, +8.62, −2.30 | 미달 | 효과 없음 |
+| guard: macro (st − tsn) / dev | +0.34 / −0.02 | | | 통과 | |
+
+**정확도 (KTH+TOMATO, seed 평균)**: base D 51.2, base self 61.7, base forced 53.3 / tsn D 58.5 / stc D 62.8 / st D 58.9, st self 58.6, st forced 57.9.
+**MVBench**: base D 46.5, forced 48.0 / tsn D 53.3 / stc D 44.5 / st self 44.3, st forced 66.8.
+
+**기술용**
+- `st forced − base forced` (MVBench): +18.83 [+10.67, +26.67], seed +20.5, +19.5, +16.5. 같은 자기 판독 trace를 주면 학습한 모델이 MVBench에서 훨씬 잘 잇는다.
+- `stc D − tsn D` (KTH+TOMATO): +4.31 [+0.83, +7.78], seed +5.83, +7.08, 0.00. 방향 라벨만 배운 대조군이 직접 답하기에서 낫다. MVBench에서는 반대(stc D 44.5 < tsn D 53.3).
+- `st self − base D`: +7.36 [+1.81, +13.06]. 다만 base self가 이미 61.7이라 trace 학습이 self를 올린 것은 아니다.
+- self trace 충실도: 보임 일치 KTH+TOMATO 64–67%, MVBench 94–98%. 최대 절대 오차 중앙값 0.14–0.19, 0.10 이내 25–36%. 예측(보임 70–85%, 0.10 이내 60% 이상)보다 나쁘다.
+- seed 3이 st, stc 모두 가장 약하다.
+
+**예측 대비**: st self 65–75 예측 → 58.6(틀림). H17a 통과 40% 예측 → 미달. H17b +10 이상 예측 → +4.58. H17c 50% → 분명한 미달. guard 80% → 통과.
+
+**사전 등록된 다음 갈래와의 관계**: "H17a 미달 + H17b 통과 → ST-1c(프레임별 grounding + 학습한 잇기)", "H17b 미달 → 텍스트 trace 커리큘럼". H17b가 경계라 어느 갈래로 갈지는 사용자가 정한다. MVBench forced +18.8과 낮은 trace 충실도는 "잇기는 배웠고 병목은 자기 trace 쓰기"라는 ST-1c 쪽 읽기와 맞는다.
