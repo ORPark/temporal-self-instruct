@@ -247,6 +247,9 @@ def main():
     ap.add_argument("--v_lam", type=float, default=0.0, help="stage 18 TSI-V: TSI order fact asked from the video side (own rng stream)")
     ap.add_argument("--v_frac", type=float, default=0.5)
     ap.add_argument("--v_rev_prob", type=float, default=0.0, help="TSI-V: share of items asking 'c2, then c1' (answer = swapped clip)")
+    ap.add_argument("--v_fmt", choices=("concat", "evalfmt"), default="concat",
+                    help="TSI-V input: concat = stage 18 (two 4-slot clips, no separator); evalfmt = stage 18b TSI-V2 "
+                         "(Vinoground-like layout from make_v2_feats.py: 3-4 frames per clip, black frame in 60%%)")
     ap.add_argument("--obj_lam", type=float, default=0.0, help="stage 15 O: synthetic object-motion QA weight (own rng stream)")
     ap.add_argument("--obj_frac", type=float, default=0.4)
     ap.add_argument("--obj_meta", default="outputs/tsi/obj_motion.jsonl")
@@ -631,6 +634,17 @@ def main():
                 v_ts = ts0 + [ts0[-1] + dts * (k + 1) for k in range(T)]
                 stmt = f'"{lo_(vc1)}, then {lo_(vc2)}"'
                 head = "This video shows two clips, one after the other. "
+                if a.v_fmt == "evalfmt":
+                    # stage 18b (TSI-V2): same item, input in the Vinoground 8-frame layout (one extra draw, after
+                    # the v_rev draw): mid 40% (4+4 frames), k3 40% (3 + black + 4), k4 20% (4 + black + 3)
+                    r_lay = v_rng.random()
+                    lay = "mid" if r_lay < 0.4 else ("k3" if r_lay < 0.8 else "k4")
+                    enc_v = load_feats(MODEL_TAG, "nextqa_v2", f"{vid}__{lay}_{'t' if first_true else 's'}", 8)
+                    v_order, v_ts = list(range(enc_v["grid"][0])), None
+                    if lay != "mid":
+                        head = "This video shows two clips separated by a black frame. "
+                else:
+                    enc_v = enc
                 if r_fmt < 0.5:
                     vq = head + f"Which clip shows {stmt}?\nA. The first clip\nB. The second clip\n" + MC_TAIL
                     vans = "A" if stmt_first else "B"
@@ -638,7 +652,7 @@ def main():
                     ask_first = r_ask < 0.5
                     vq = head + f"Does the {'first' if ask_first else 'second'} clip show {stmt}?\nAnswer yes or no."
                     vans = "yes" if ask_first == stmt_first else "no"
-                bv = m.build(enc, vq, order=v_order, ts=v_ts, answer=vans)
+                bv = m.build(enc_v, vq, order=v_order, ts=v_ts, answer=vans)
                 ids_v = bv["input_ids"]; plv = bv["prompt_len"]
                 hv = fwd([ids_v], [bv["feats"]], [list(bv["grid"])])
                 vl = F.cross_entropy((hv[0, plv - 1:len(ids_v) - 1] @ W.T).float(), torch.tensor(ids_v[plv:], device=dev))

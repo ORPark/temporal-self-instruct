@@ -45,6 +45,19 @@ def pair_score(st, qs):
     return 100 * np.mean([all(v) for v in by.values()])
 
 
+def caption_sensitivity(st, qs):
+    """(added 12-03 after the stage 18 result, descriptive) share of pairs whose two video items (pos, neg caption)
+    pick different videos under the swap-averaged prediction (= both right + both wrong), and the share of those
+    that pick the right way round."""
+    by = {}
+    for q in qs:
+        by.setdefault(st[q]["pair"], []).append(st[q]["sw_ok"])
+    k = np.array([sum(v) for v in by.values() if len(v) == 2])
+    sens = np.mean(k != 1)
+    return {"sensitive": float(100 * sens), "both_right": float(100 * np.mean(k == 2)),
+            "dir_acc_sensitive": float(100 * np.mean(k[k != 1] == 2)) if sens > 0 else float("nan")}
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--pair", action="append", default=[])
@@ -68,6 +81,11 @@ def main():
     res["pair_video_sw"] = {"treat": [pair_score(t, qs) for t in T], "base": [pair_score(b, qs) for b in B]}
     print("pair-level swap-averaged video score  treat", [round(x, 1) for x in res["pair_video_sw"]["treat"]],
           " base", [round(x, 1) for x in res["pair_video_sw"]["base"]])
+    res["caption_sensitivity"] = {"treat": [caption_sensitivity(t, qs) for t in T], "base": [caption_sensitivity(b, qs) for b in B]}
+    for side in ("treat", "base"):
+        cs = res["caption_sensitivity"][side]
+        print(f"caption-sensitive pairs {side:5s}", [round(c["sensitive"], 1) for c in cs],
+              " right way among them", [round(c["dir_acc_sensitive"], 1) for c in cs])
     v = res["sw_ok"]
     res["V1_pass"] = bool(v["ci"][0] > 0 and all(x > 0 for x in v["per_seed"]))
     print("V1 (swap-averaged video item accuracy): pass =", res["V1_pass"])

@@ -1886,3 +1886,67 @@ B − A로 판정한다. 세 seed 묶음이고, 문항 공동 부트스트랩 95
 - 질문: 검은 프레임이 있으면 `This video shows two clips separated by a black frame.`, 없으면 지금 문구. 보기와 MC/YN, `--v_rev_prob 0.5`는 그대로 둔다. Vinoground 문구를 그대로 쓰지는 않는다.
 - 손실과 학습: tmv와 같다(L = L_LM + CE_TSI + CE_M + 1.0·CE_V, v_frac 0.5, 150 step × accum 8, LoRA r16, seed 1–3). 기준은 cam_s{k}, V1 규칙은 같다. tmv_s{k}와의 차이는 기술용이다.
 - 비용: TSI 풀 617개의 배치별 인코딩(비전만) 약 1시간 + 세 seed 약 13시간.
+
+**사용자 결정 (2026-12-03 19:10)**: "상승 폭이 그렇게 유의미하진 않은 것 같다." V1은 미달로 둔다(규칙상 결과도 미달). TSI-V2로 진행한다.
+
+## 18b단계 TSI-V2: 평가 입력 배치에 맞춘 V (2026-12-03 19:40, 결과 전 사전 등록)
+
+### 동기
+- 18단계 사후 분석: V 학습은 캡션 반응을 늘렸다(cam 35.3 → tmv 43.5). 그러나 방향은 평가로 넘어가지 않았다(새로 반응한 쌍의 약 57%만 맞음).
+- 형식 차이: 평가 한 구간은 3–4프레임(1.5–2 slot)이고 60%는 검은 프레임이 잡힌다. 학습 클립은 4 slot이고 구분 화면이 없었다. 원래 입력의 P(첫 구간)이 43.8 → 77.7로 튀었다.
+- 그래서 같은 V 문항을 평가와 같은 입력 배치로 연습시킨다.
+
+### 데이터 (`scripts/make_v2_feats.py`, 저장소 `nextqa_v2`)
+- 대상: TSI 풀 617개 영상(18단계와 같음). 영상마다 원래 8프레임 샘플(TSI 절반 = 프레임 0–3, 4–7)에서 클립을 다시 만든다.
+  - 4프레임 클립: 원래 [0, 2, 4, 6], 바꾼 [4, 6, 0, 2]
+  - 3프레임 클립: 원래 [1, 4, 6] 또는 [0, 2, 5](영상마다 crc32로 고정), 바꾼 클립은 뒤 절반 프레임을 앞에 둔다.
+- 배치(8프레임, temporal patch 2 → 4 slot):
+  - mid: 클립A(4) + 클립B(4)
+  - k3: 클립A(3) + 검은 프레임 + 클립B(4)
+  - k4: 클립A(4) + 검은 프레임 + 클립B(3)
+- 배치마다 첫 클립이 원래인 것(_t)과 바꾼 것(_s)을 인코딩한다(영상당 6개, 총 3,702개). 시각 표시는 원래 영상의 샘플 시각(증가)이다. Vinoground concat 특징과 같은 방식이다.
+- CPU 점검(영상 1개): grid (4, 16, 30), 같은 프레임 slot의 코사인 1.0, 다른 프레임 0.47, 프롬프트와 정답 토큰 [32, 248046, 198]을 확인했다.
+
+### 학습 문항 (`train.py --v_fmt evalfmt`)
+- 18단계 V 문항과 같다(MC/YN 50/50, `--v_rev_prob 0.5`, 위치 50/50, 별도 rng seed + 505). 다른 점은 아래뿐이다.
+  - 배치 추첨: v_rev 추첨 다음에 한 번 더 뽑는다. mid 40%, k3 40%, k4 20%(측정한 평가 분포에 맞춤: 검은 프레임 60%, 위치 3이 4보다 2배 흔함).
+  - 입력: 추첨한 배치의 `nextqa_v2` 특징 4 slot, 원래 시각.
+  - 머리말: 검은 프레임이 있으면 `This video shows two clips separated by a black frame. `, mid면 18단계 그대로 `This video shows two clips, one after the other. `
+- MC: `{머리말}Which clip shows "{c1}, then {c2}"?\nA. The first clip\nB. The second clip\nAnswer with the option's letter from the given choices directly.`
+- YN: `{머리말}Does the {first|second} clip show "{c1}, then {c2}"?\nAnswer yes or no.`
+- Vinoground 문구는 쓰지 않는다.
+
+### 학습
+- `tv2_s{k}`(seed 1–3): tmv_s{k}와 같은 인자에 `--v_fmt evalfmt`만 더한다.
+  - `--steps 150 --accum 8 --lr 1e-4 --rank 16 --lam 0 --tsi_lam 1.0 --tsi_frac 0.5 --tsi_rev_prob 0 --exclude_dev 1 --cam_lam 1.0 --gc 1 --v_lam 1.0 --v_frac 0.5 --v_rev_prob 0.5`
+- 손실: L = L_LM + CE_TSI + CE_M + 1.0 · CE_V. CE는 답 + `<|im_end|>` + 줄바꿈 3토큰 평균이다.
+- 같은 seed에서 LM 행, TSI, M 문항, V 문항의 위치·형식·뒤집기는 tmv와 같다. 입력 배치와 머리말만 다르다.
+
+### 평가
+- 18단계와 같다: eval_bench orig + rev, dev, vseg(Vinoground video orig + feat_segswap).
+
+### 판정 (결과 전 고정)
+- **V1 (주)**: tv2 − cam, 교환 평균 Video 문항 정확도. 세 seed 묶음 CI 하한 > 0이고 seed마다 > 0이어야 한다(`judge_v.py`).
+- **안전 조건**: macro ≥ −0.5, Vino-Text ≥ −2, 짝수 유지 ≥ −3, dev ≥ −1(`judge_seeds.py --pair tv2_s{k}:cam_s{k}`).
+- 경계 규칙을 적용한다.
+- 기술용:
+  - tv2 − tmv V1(형식만의 효과)
+  - 캡션 반응 쌍 비율과 그중 방향 정답 비율(`judge_v.py`의 caption_sensitivity, 12-03 추가)
+  - 원래 P(첫 구간), 쌍 점수, V 손실 곡선
+- 보류 벤치마크(`ho_tv2_s1–3`)는 V1이 통과 또는 경계일 때 큐에 넣는다(기술용).
+
+### 결과 전 예측
+- V 손실(3토큰 평균, 101–150 step): 0.10–0.18. slot이 적고 3프레임 클립은 절반이 한 slot에 섞여 tmv(0.10)보다 높다.
+- V1 tv2 − cam: +1~+5, 통과 확률 약 35%. tv2 − tmv: +0.5~+4.
+- 캡션 반응: cam 대비 +5~+12. 새로 반응한 쌍의 방향 정답률 60–70%.
+- 원래 P(첫 구간): tmv보다 cam에 가깝다(cam과 차이 15점 이내).
+- macro −0.5~+0.5, 짝수 유지 −1~+1, dev ±0.5.
+- 실패하면 이렇게 읽는다:
+  - 형식을 맞춰도 V1이 0 근처면, 2B와 8프레임에서 구간당 1.5–2 slot으로는 구간 안 순서를 읽기 어렵다는 쪽이다. 프레임 수나 구간당 해상도를 진단한다.
+  - P(첫 구간)만 정상으로 돌아오고 V1이 그대로면, 형식 편향은 형식 차이 때문이었고 방향 판독은 별개의 병목이다.
+
+### 실행
+- 큐: 보류 평가(ho_*) 뒤, arm O 앞.
+  - `enc_v2`(GPU 비전, 영상당 입력 6개)
+  - 그다음 seed마다 `train_tv2` → `eval_tv2` → `dev_tv2` → `vseg_tv2`
+- 시간: 인코딩 약 1시간, seed 3개 약 12–13시간.
