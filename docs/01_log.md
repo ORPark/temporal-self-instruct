@@ -2033,3 +2033,17 @@ B − A로 판정한다. 세 seed 묶음이고, 문항 공동 부트스트랩 95
 - V(tmv − tsim)는 보류 벤치마크에서도 효과가 없다. 18단계 V1 결과와 같다.
 
 **주의**: LM-only 그룹은 lm(seed 1234, `--exclude_dev` 없는 예전 레시피)과 lm_s2 두 run이다. 다른 그룹(seed 1–3, `--exclude_dev 1`)과 레시피가 완전히 같지 않다. 9B 19단계에서는 lm_s1–3을 같은 레시피로 돌린다.
+
+## 포지션 결정과 arm O 제외 (2026-12-04 20:00, 사용자 결정)
+- **포지션**: "VideoLM은 이미 안다(knowing). 답에서 쓰지 않을 뿐이다(not using)." SI(Temporal Self-Instruct)는 모델이 스스로 아는 것(자기 캡션)을 정답으로 바꿔 사용만 늘린다.
+  - 벤치마크 과제를 겨냥해 학습 데이터를 만드는 방향은 본문 방법에서 뺀다. 사용자 판단: 당연한 결과이고 점수 올리기에 가깝다.
+- **knowing 근거는 선행 연구를 인용한다**(accepted만, `02_related_work.md`). 새 probe를 기여로 내세우지 않는다.
+  - T3(ICLR 2025): 시각 특징 위 작은 probe가 시간 과제를 거의 맞힌다.
+  - Before It Fades/TAI(NeurIPS 2026): 시간 정보가 중간층에 생겼다가 출력 전에 약해진다.
+  - SPOD(ACM MM 2026): 시간 증거가 hidden state에 있으나 억눌린다.
+  - 우리 기여는 using 쪽 개입이다. E1c 이중 해리(VT-Contrast는 knowing↑ using↓, TSI는 knowing→ using↑)와 SI의 사용 증가가 중심이다.
+- **팔 정리**:
+  - M(합성 카메라), O(합성 물체)는 SI가 아니다(프로그램이 만든 외부 라벨). M은 기존 결과만 외부 라벨 대조군으로 보고한다.
+  - O는 로컬 큐에서 뺐다(obj_motion, train/eval/dev_obj_s1–3; 백업 `jobs/queue.bak_1204_dropO`).
+  - V(TSI-V)는 SI에서 파생되므로 남긴다. tv2(평가 형식 맞춤)는 진단용이다.
+- 9B M-only, SI 움직임, knowing probe 추가 run은 하지 않는다. Runpod 19단계는 원래 계획대로 끝낸다.
