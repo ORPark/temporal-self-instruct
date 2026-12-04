@@ -124,3 +124,10 @@ scp -P <port> -i ~/.ssh/runpod_ed25519 root@<ip>:/workspace/vtc/pilot_results_Qw
 - R2 (TSI 재현): TSI가 LM-only 대비 홀수 σ 반응 +5pt 이상 **그리고** 단일 forward macro 상승(paired bootstrap CI가 0 초과).
 - R3 (부작용): TSI의 NExT-QA dev 정확도가 LM-only의 −1pt 이내.
 - 두 가지(R1, R2) 모두 재현되면 규모 확장(다른 모델 계열)을 계획하고, 하나라도 실패하면 2B 결론을 "2B 한정"으로 낮춘다.
+
+### 9B 캡션 (2026-12-04 12:55 KST, 학습 결과 전)
+- `outputs/tsi/half_captions_9b.jsonl`: 영상 818개(2B와 같은 집합), 약 20분(A40).
+- Jaccard < 0.6 통과: **592개**(2B 617개). 예측 650–720은 틀렸다.
+- 9B 캡션은 더 길고(평균 11.4단어, 2B 10.2), 두 절반이 같은 장면 요소를 더 자주 공유한다(Jaccard 중앙값 0.39, 2B 0.36).
+- 무작위 4쌍을 보면 내용 정확도는 비슷하거나 조금 낫다. 예: "a dog falls down", "jumps on top of".
+- H19c(로컬 tsn9c)의 표본 수는 사전 등록대로 `match_frac.py`로 tsn에 맞춘다.
