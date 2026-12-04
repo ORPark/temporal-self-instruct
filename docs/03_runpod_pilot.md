@@ -60,6 +60,16 @@
   - /workspace 180 GB, 호스트 CUDA 13.2
 - 첫 실행은 setup에서 실패했다(PEP 668: 시스템 Python에 pip 설치 거부). `PIP_BREAK_SYSTEM_PACKAGES=1`로 고쳐(cc5f55f) 12:23 KST에 다시 시작했다. setup 41초, 모델·NExT-QA 다운로드 29초.
 - pod 안의 runpodctl은 1.14.15라 `pod stop` 문법이 없고, pod 범위 키로 `get pod`가 Unauthorized다. 따라서 AUTO_STOP을 신뢰할 수 없다. 끝나거나 실패하면 로컬 감시가 알리고, MCP `pod-action stop` 또는 terminate로 직접 끈다.
+- 실측 단계 시간(A40, UTC 로그):
+  - 준비: NExT-QA 프레임·특징 + 9B 캡션 ~50분, 벤치 프레임 ~25분, 벤치 특징 16분, cam_data 6분
+  - eval_base(orig+rev) 38분, dev_base 4.5분, train_lm_s1 13분(150 step, gc 0, 메모리 26 GB)
+- 비용 재계산 (14:33 KST, 첫 학습 끝): 로컬 2B 학습 시간 비(lm 46분 : tsn 64분 : cam 81분)로 9B tsn 약 18분, cam 약 23분을 추정했다.
+  - seed 하나: 학습 약 54분 + 평가 3 × 38분 + dev 3 × 4.5분 ≈ 3시간
+  - 남은 본편 ≈ 8.8시간, 보류 벤치(데이터·특징 약 50분 + 실행 10개) ≈ 3.5–4시간
+  - 합계 남은 시간 약 12.5시간(약 $7.4)
+  - 이미 쓴 금액은 $1.35(잔액 $18.03 → $16.68, get-balance)이고, 예상 총액은 약 $8.8이다. 초안 추정(A6000 29시간, $9.6)보다 적어 중단 규칙에 걸리지 않는다.
+  - V 팔을 추가하면 약 5.5–6시간(약 $3.5)이 더 든다. 이를 더해도 잔액 안에 들어간다.
+  - 평가(orig+rev, 38분)가 전체 시간의 약 2/3를 차지한다.
 
 ---
 
