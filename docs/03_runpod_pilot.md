@@ -189,3 +189,15 @@ scp -P <port> -i ~/.ssh/runpod_ed25519 root@<ip>:/workspace/vtc/pilot_results_Qw
 - H19a: moved hit +3~+8은 틀렸다(+2.20). macro +0.5~+2는 맞았다(+1.29). 통과 확률 예측은 약 55%였다.
 - H19b: moved hit +4~+8(+7.53)과 macro +0.5~+1.5(+0.86) 모두 맞았다.
 - 보류 벤치(MotionBench, TVBench)는 pod에서 진행 중이다.
+
+### 12-05 01:20 보류 벤치 데이터 단계 수동 복구
+- TVBench HF 다운로드(`snapshot_download`, hub 2.5.0, xet 경로)가 50개 파일 중 20개째(egocentric_sequence zip)에서 멈췄다. 15:30 UTC 이후 46분 동안 쓰기가 0이었다. 남은 원본은 약 21 GB다.
+- 조치: `scale9b.sh`와 `knowing9b.sh`를 SIGKILL로 내렸다(종료 trap 미실행, pod 정지 없음). 데이터 단계는 아래처럼 나눠 채웠다.
+  - MotionBench: 원본이 pod에 다 있어 pod에서 `extract_motionbench.py --budgets 8`(96 workers)을 돌렸다.
+    - 16:44 UTC까지 1,924개였다. 이후 분당 약 3개로 느려졌고, 21:51에 2,774개에서 1시간 넘게 새 파일이 없었다.
+    - 진척 감시 없이 완료 신호만 기다려 약 5시간(~$3) GPU가 놀았다.
+    - 추출을 끄고 남은 1,244개는 로컬 프레임(8프레임분, 494 MB)을 올렸다. 기존 2,774개는 pickle 로드로 검증했다.
+  - TVBench 9개 과제 전체(2,205개): 로컬 stage 17 프레임(같은 추출 코드, 같은 json; md5 일치)에서 8프레임분만 남겨 업로드했다(616 MB, 약 0.46 MB/s).
+  - 원본이 있던 3개 과제를 pod에서 추출하는 방법도 시도했지만 중단했다. 네트워크 디스크(mfs)에서 MotionBench 추출과 읽기를 다퉈 4분에 1개였고, MotionBench도 분당 100개에서 25개로 느려졌다.
+- 그다음 `logs/.done_data_ho`를 직접 만들고 `scale9b.sh`(AUTO_STOP=1)와 `knowing9b.sh`를 다시 띄운다. 완료된 단계는 건너뛴다.
+- 프레임은 모델과 무관하다(9B 특징은 pod에서 `encode_feats.py`로 새로 만든다). 따라서 결과는 pod에서 직접 추출한 것과 같다.

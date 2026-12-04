@@ -107,14 +107,15 @@ def main():
     ap.add_argument("--ref", default="base")
     ap.add_argument("--layers", default="all")
     ap.add_argument("--out", default=os.path.join(OUT, "summary.json"))
+    ap.add_argument("--fixed_layer", type=int, default=None, help="default: the ref run's L_src (pre-registered: base L_src)")
     a = ap.parse_args()
     runs = a.runs.split(",")
     R, P, O, V = {}, {}, {}, {}
     for r in runs:
         R[r], P[r], O[r], V[r] = analyse(r, a.layers)
-    Lref = R[a.ref]["L_src"]
+    Lref = a.fixed_layer if a.fixed_layer is not None else R[a.ref]["L_src"]
     rep = {"ref": a.ref, "L_fixed": Lref, "runs": R, "within": {}, "vs_ref": {}}
-    print(f"\nfixed layer = {a.ref} L_src = {Lref}")
+    print(f"\nfixed layer = {Lref}" + ("" if a.fixed_layer is not None else f" ({a.ref} L_src)"))
     print(f"{'run':10s} {'out acc':>8s} {'out both':>9s} {'flip':>6s} {'probe acc':>10s} {'probe both':>11s}  gap(probe-out) [95% CI]")
     for r in runs:
         if Lref not in P[r]:
