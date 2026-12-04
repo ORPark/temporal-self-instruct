@@ -52,6 +52,15 @@
 - 끝나면 pod를 바로 정지하고 삭제한다.
 - 디스크: container 200 GB(모델 19 GB, 프레임 약 13 GB, 9B 특징 약 40 GB, 여유).
 
+## 실행 기록 (19단계)
+- 2026-12-04 00:54–12:04: RTX A6000 community($0.33/h) 재고를 20분마다 확인했으나 한 번도 나지 않았다. get-capacity의 통합 재고는 secure 재고만 있어도 Low로 나오므로 community 여부는 get-gpu-type(cloud=COMMUNITY)으로 판정해야 한다.
+- 2026-12-04 12:17 KST: 사용자 승인("시작")으로 pod 생성.
+  - pod id `8fg20hnbgpz3u7`, A40 48 GB, SECURE, EU-SE-1, $0.59/h
+  - 이미지 runpod/pytorch:1.0.2-cu1281-torch280-ubuntu2404(템플릿 runpod-torch-v280)
+  - /workspace 180 GB, 호스트 CUDA 13.2
+- 첫 실행은 setup에서 실패했다(PEP 668: 시스템 Python에 pip 설치 거부). `PIP_BREAK_SYSTEM_PACKAGES=1`로 고쳐(cc5f55f) 12:23 KST에 다시 시작했다. setup 41초, 모델·NExT-QA 다운로드 29초.
+- pod 안의 runpodctl은 1.14.15라 `pod stop` 문법이 없고, pod 범위 키로 `get pod`가 Unauthorized다. 따라서 AUTO_STOP을 신뢰할 수 없다. 끝나거나 실패하면 로컬 감시가 알리고, MCP `pod-action stop` 또는 terminate로 직접 끈다.
+
 ---
 
 # 9B 규모 파일럿 (Runpod) — 실행 절차서
