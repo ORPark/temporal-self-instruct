@@ -2047,3 +2047,43 @@ B − A로 판정한다. 세 seed 묶음이고, 문항 공동 부트스트랩 95
   - O는 로컬 큐에서 뺐다(obj_motion, train/eval/dev_obj_s1–3; 백업 `jobs/queue.bak_1204_dropO`).
   - V(TSI-V)는 SI에서 파생되므로 남긴다. tv2(평가 형식 맞춤)는 진단용이다.
 - (제안, 사용자 확인 전) 9B M-only, SI 움직임, knowing probe 추가 run은 하지 않고, Runpod 19단계는 원래 계획대로 끝낸다.
+
+## 20단계 사전 등록: 같은 모델·같은 문항에서 knowing vs using, 그리고 TAI 기준선 (2026-12-04 21:15, 결과 전)
+**목적**: 포지션("이미 안다, 쓰지 않을 뿐이다. SI는 사용만 늘린다")을 우리 모델과 우리 문항으로 직접 보인다.
+- 선행 연구는 신호가 시각 토큰(T3)과 중간층 activation(TAI)에 있다는 것까지만 보였다. 같은 모델의 답과 나란히 잰 연구는 없다.
+- 또한 외부 도구(TAI)와 학습(SI)을 같은 backbone, 문항, 채점으로 비교한다.
+
+**문항**: TempCompass 예/아니오 문항 가운데 역재생하면 정답이 뒤집히는 것(rules_v2 σ = [1, 0], valid). 1,170문항, 영상 307개다.
+- 원본·역재생 두 방향을 모두 넣는다. 질문 문장은 같고 라벨만 반대이므로, 질문만 읽는 probe는 구성상 50%다.
+
+**측정** (`scripts/knowing_tai.py probe`, `scripts/knowing_analyze.py`)
+- using: 모델 출력 정확도(2 × 1,170 결정), 두 방향 모두 맞힌 비율
+- knowing: 마지막 프롬프트 토큰의 층별 출력으로 이 방향의 정답을 맞히는 선형 probe
+  - 영상 단위 GroupKFold(5), StandardScaler → PCA(256) → 로지스틱 회귀
+  - C는 {0.01, 0.1, 1} 가운데 안쪽 GroupKFold(3)로 고른다.
+- 고정 층: base의 TAI 프로파일 정점 L_src. 고정 50문항에서 τ̂_l = ‖h_orig − h_rev‖/‖h_orig‖의 argmax이고, 마지막 층은 제외한다. 모든 비교는 이 층에서 한다. 층별 곡선은 기술용이다.
+- run: base, lm(seed 1234), vtc_l1(VT-Contrast λ=1, seed 1234), tsn_s1, tsn_s2
+- TAI 대조 질문("Does a week have seven days?")의 τ̂ 곡선도 함께 낸다.
+
+**판정** (영상 클러스터 부트스트랩 2000)
+- H20a(knowing은 있다): base에서 gap = probe 정확도 − 출력 정확도가 CI 하한 > 0이고 점 추정 ≥ +5
+- H20b(SI는 using을 knowing보다 더 늘린다): tsn_s1, tsn_s2 각각에서 Δ출력 − Δprobe(base 대비)의 CI 하한 > 0
+- H20c(VT-Contrast 이중 해리의 선형 probe판): vtc_l1 − lm에서 Δ출력 CI 상한 < 0이고 Δprobe ≥ −2. vtc_l1과 같은 seed·레시피인 lm을 기준으로 한다(기술용 보조).
+- 경계 규칙(2026-11-30)을 적용한다.
+
+**TAI 기준선** (`knowing_tai.py tai`, Before It Fades 재구현)
+- τ = h_Lsrc(입력) − h_Lsrc(역재생 입력)을 마지막 프롬프트 토큰에서 잰다. l > L_src인 층에 β·(τ̂_l/τ̂_Lsrc)·τ를 더한다.
+- 프로파일은 각 모델 자신의 것을 쓴다. β = 0.7이다(TAI의 Qwen2.5-VL-7B 값, 결과 전 고정).
+- 역재생 입력에도 같은 규칙(−τ)을 적용해 σ 지표도 낸다.
+- run: base_tai, tsn_s1_tai. 기술용 비교:
+  - base+TAI − base (도구 효과)
+  - tsn_s1 − (base+TAI) (학습 단독 대 도구 단독)
+  - tsn_s1+TAI − tsn_s1 (쌓이는가)
+
+**결과 전 예측**
+- base 출력 정확도 52–58%, 두 방향 모두 맞힘 15–25%
+- base probe(L_src) 65–78%, H20a 통과 확률 약 70%
+- tsn: Δ출력 +5~+10, Δprobe 0~+3 → H20b 통과 확률 약 60%
+- vtc_l1: Δ출력 < 0, Δprobe ±3
+- L_src는 2B 24층 가운데 14–19층이다.
+- TAI: base macro +0.5~+2이고, tsn 단독보다 작다. tsn 위에 얹으면 +0.3~+1.5가 더해진다.
