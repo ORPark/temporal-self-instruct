@@ -1990,3 +1990,46 @@ B − A로 판정한다. 세 seed 묶음이고, 문항 공동 부트스트랩 95
 - `enc_v2`가 회색 배치까지 함께 인코딩한다(10개/영상, 약 1.5시간).
 - 큐 순서: ho_* → enc_v2 → tv2_s1–3 → tvr_s1–3 → arm O
 - 시간: tvr 블록 약 12–13시간
+
+## 18단계 부록 결과: 보류 벤치마크 (2026-12-04 11:30)
+
+실행: ho_* 12개 run 모두 rc=0(12-03 18:21 – 12-04 11:18, 12-03 21:46–23:43 사용자 요청으로 중단 후 재개). run마다 MotionBench dev 4,017문항, TVBench 2,205문항 모두 채점했다. `judge_heldout.py` → `outputs/judge/stage18_heldout.json`. 사전 등록 그대로다.
+
+**정확도 (run 평균)**
+
+| 그룹 | MotionBench | TVBench |
+|---|---|---|
+| base | 54.79 | 44.76 |
+| LM-only (lm, lm_s2) | 54.52 | 44.58 |
+| TSI (tsn_s1–3) | 54.64 (54.72, 54.67, 54.54) | 47.91 (48.75, 47.71, 47.26) |
+| TSI+M (cam_s1–3) | 55.26 (54.49, 55.29, 55.99) | 48.44 (48.62, 47.89, 48.80) |
+| TSI+M+V (tmv_s1–3) | 55.14 (54.22, 55.61, 55.59) | 48.83 (49.02, 48.48, 48.98) |
+
+**비교 (문항별 run 평균 차이, 문항 부트스트랩 95% CI)**
+
+| 비교 | MotionBench | 예측 | TVBench | 예측 |
+|---|---|---|---|---|
+| TSI − base | −0.15 [−1.21, +0.90] | −1~+2 (맞음) | **+3.14 [+1.18, +5.13]** | 0~+3 (약간 위) |
+| TSI − LM-only | +0.12 [−0.51, +0.79] | 0~+1.5 (맞음) | **+3.33 [+1.93, +4.71]** | 0~+2 (위) |
+| TSI+M − base | +0.46 [−0.66, +1.58] | 0~+3 (맞음) | **+3.67 [+1.71, +5.61]** | +1~+4 (맞음) |
+| TSI+M+V − base | +0.35 [−0.80, +1.49] | | **+4.07 [+2.12, +6.03]** | |
+| TSI+M+V − TSI+M | −0.12 [−0.51, +0.27] | −0.5~+1 (맞음) | +0.39 [−0.30, +1.09] | 0~+1.5 (맞음) |
+
+- LM-only − base: MotionBench −0.27, TVBench −0.18. 예측(−1~+1, −1~+2) 범위 안이다. NExT-QA로 LoRA 학습한 것만으로는 두 벤치마크가 움직이지 않는다.
+
+**사전 등록 읽기 규칙**: "TSI+M+V − base의 CI 하한이 두 벤치마크 모두에서 0보다 크면 '설계에 쓰지 않은 벤치마크로 일반화된다'고 쓴다. 아니면 결과를 그대로 적는다."
+- TVBench는 충족한다(하한 +2.12). MotionBench는 충족하지 않는다(하한 −0.80).
+- 따라서 문장은 이렇게 쓴다: **"설계에 쓰지 않은 TVBench에서는 TSI 계열이 base와 LM-only보다 +3~4점 높다. MotionBench에서는 차이가 없다."** "두 보류 벤치마크로 일반화된다"고는 쓰지 않는다.
+
+**범주별 (기술용, 17단계 눈 가리기 규칙에 따라 결과 후에만 봄)**
+- TVBench 이득은 일부 과제에 몰려 있다.
+  - moving_direction: TSI − base +11.9, TSI+M − base +22.1 [+17.1, +27.9]. M이 TSI 위에 +10점을 더한다.
+  - scene_transition: TSI 계열 +10.5~+10.8
+  - unexpected_action: TSI 계열 +13.8~+18.3 (82문항)
+  - TSI − LM-only에서는 egocentric_sequence +13.8, scene_transition +11.5, action_sequence +3.9, action_count +3.4. object_shuffle은 −6.2다.
+  - 그 밖(object_count, object_shuffle, action_count 대 base)은 0 근처이거나 음수, CI가 넓다.
+- MotionBench는 모든 범주가 CI 안에서 0 근처다. Camera Motion만 TSI+M +3.6 [−0.9, +7.9], TSI+M+V +4.1 [−0.1, +8.1]로 경계 쪽이다.
+- 읽기: 우리 학습이 다루는 것(사건 순서, 움직임 방향)과 같은 종류를 묻는 TVBench 과제(moving_direction, scene_transition, action/egocentric sequence)에서 오른다. MotionBench의 큰 범주인 Motion Recognition(1,478문항)과 Repetition Count는 순서·방향 판독이 아니라 움직임 종류 인식과 세기라 움직이지 않는다(사후 해석).
+- V(tmv − tsim)는 보류 벤치마크에서도 효과가 없다. 18단계 V1 결과와 같다.
+
+**주의**: LM-only 그룹은 lm(seed 1234, `--exclude_dev` 없는 예전 레시피)과 lm_s2 두 run이다. 다른 그룹(seed 1–3, `--exclude_dev 1`)과 레시피가 완전히 같지 않다. 9B 19단계에서는 lm_s1–3을 같은 레시피로 돌린다.
