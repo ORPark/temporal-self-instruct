@@ -59,7 +59,7 @@ def analyse(run, layers):
            "out_acc": float(np.r_[out_o, out_r].mean() * 100), "out_both": float((out_o & out_r).mean() * 100),
            "out_flip": float((po != pr).mean() * 100)}
     order = np.argsort(qid)
-    sub = np.array(sorted(random.Random(0).sample(list(order), 50)))
+    sub = np.array(sorted(random.Random(0).sample(list(order), min(50, N))))   # N < 50 only in smoke runs
     def tauhat(A, B, idx):
         A, B = A[idx].astype(np.float32), B[idx].astype(np.float32)
         return (np.linalg.norm(A - B, axis=-1) / np.linalg.norm(A, axis=-1)).mean(0).tolist()
