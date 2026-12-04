@@ -2046,4 +2046,4 @@ B − A로 판정한다. 세 seed 묶음이고, 문항 공동 부트스트랩 95
   - M(합성 카메라), O(합성 물체)는 SI가 아니다(프로그램이 만든 외부 라벨). M은 기존 결과만 외부 라벨 대조군으로 보고한다.
   - O는 로컬 큐에서 뺐다(obj_motion, train/eval/dev_obj_s1–3; 백업 `jobs/queue.bak_1204_dropO`).
   - V(TSI-V)는 SI에서 파생되므로 남긴다. tv2(평가 형식 맞춤)는 진단용이다.
-- 9B M-only, SI 움직임, knowing probe 추가 run은 하지 않는다. Runpod 19단계는 원래 계획대로 끝낸다.
+- (제안, 사용자 확인 전) 9B M-only, SI 움직임, knowing probe 추가 run은 하지 않고, Runpod 19단계는 원래 계획대로 끝낸다.
