@@ -220,3 +220,32 @@ TSI = 같은 소형 VideoLM이 자연 영상의 앞/뒤 절반을 각각 묘사 
 - **같은 조건 재구현 후보**(리뷰어가 요구할 공정 비교):
   - TEMPLE: AAAI 2026이고 2B로 검증됐다. 자기 생성 데이터를 쓰고 외부 모델이 없어서 TSI와 가장 가까운 경쟁자다.
   - T3: ICLR 2025이고 텍스트만 쓴다. 생성 데이터가 공개됐는지 확인해야 한다.
+
+---
+
+# knowing 근거 원문 점검과 동시기 연구 (2026-12-04 20:40, 원문 HTML 확인, 일부는 요약 경유)
+포지션("이미 안다, 쓰지 않을 뿐이다")의 근거가 우리 설정과 얼마나 맞는지 점검한다.
+
+| 논문 (학회) | 모델 | "신호가 있다"를 보인 방법 | 데이터·과제 | 우리 설정과의 차이 |
+|---|---|---|---|---|
+| T3 (ICLR 2025) | LongVA-7B, VILA-8B | 1층 LSTM probe(hidden 128). 대상은 LLM에 들어가기 직전의 시각 토큰 임베딩이다(LLM hidden state 아님). 정확도 "대부분 > 90%"이고, 수치는 그림에만 있다 | 합성 영상: 사건 이어 붙이기(2·3개 순서), 모양·밝기 변화, referring, grounding | 입력 단계의 신호다. 결론은 "LLM이 시간 개념을 못 다룬다"이고, knowing-not-using이 아니다. 해법은 GPT-4로 만든 텍스트 시간 QA SFT다. 한계로 "강한 LLM에게는 너무 쉽다"를 적는다(우리 9B 결과와 같은 방향) |
+| Before It Fades / TAI (NeurIPS 2026) | Qwen2.5-VL-7B, Qwen3-VL-8B, InternVL2.5-8B (+Molmo2-O-7B, Gemma4-12B) | probe가 아니다. last token에서 층별로 정방향과 역재생 hidden state의 차이 ‖h_fwd − h_rev‖/‖h_fwd‖를 잰다. 깊이 약 71%(Qwen2.5-VL L20)에서 정점이고 이후 약해진다. 공간 질문과 무관 질문 대조, attention knockout 인과 검정을 함께 한다 | TempCompass에서 역재생하면 정답이 뒤집히는 예/아니오 50쌍(우리 σ 홀수 문항과 같은 논리) | 가장 가깝다. 다만 "차이가 있다"는 보였지만 "읽어 낼 수 있다(선형 decodable)"는 보이지 않았다. 개입은 학습 없는 주입이다(1.3–1.7배 forward, 모델별 β). TempCompass 73.4→75.6, TVBench 44.6→46.6, AoTBench 54.5→57.7. 학습 방법 ArrowRL과 비슷하고 쌓으면 더해진다 |
+| SPOD (ACM MM 2026) | Qwen2.5-VL-7B, VideoLLaMA2-7B, Video-LLaVA-7B (+72B) | 기하 분석: 프레임 구별도 분산, 프레임 간 차이의 SVD. 순서·방향을 예측하는 probe도, 억눌림 지표도 없다 | 환각 벤치(VidHalluc, EventHallusion, VideoMMMU) | 우리 벤치와 다르고 역재생 대조도 없다. 근거로는 가장 약하다 |
+| Map the Flow (ICLR 2026) | LLaVA-NeXT-7B-Video-FT 등 | attention knockout과 logit lens. 프레임 간 상호작용은 초중반층, 시간 개념은 중간층 이후에 형성된다 | TVBench 5개 과제(action antonym·sequence, scene transition, moving direction, object count) | "어디서 형성되는가"를 보인다. 쓰지 않는다는 주장은 아니다 |
+
+**정리**
+- 신호는 시각 토큰(T3)과 중간층 activation(TAI, Map the Flow)에 있다. 출력 직전에 약해진다(TAI).
+- 우리 모델(Qwen3.5)과 우리 문항에서 "선형으로 읽힌다"를 보인 연구는 없다.
+- knowing은 인용으로 전제하되, 같은 모델·같은 문항에서 최소한의 재확인이 있으면 단단해진다. 후보는 TAI식 층별 프로파일과 정점층 선형 probe다.
+
+**동시기 연구 (arXiv만, 비교 대상 규칙상 제외. 새로움 판단에는 반영한다)**
+- TemporalJudge, "From Knowing to Judging Temporal Relations in Video LLM-as-a-Judge via Self-Generated Comparisons" (2611.41711, 2026-11-30, KAIST, 학회 미기재)
+  - 방식: base 모델이 직접 쓴 구간 묘사(3구간)를 쓰고, 순서 라벨은 구성상 정해진다. 순열 negative와 content negative를 쓴다. LoRA r64, 순위 손실이다.
+  - 프레임은 "knowing vs judging"이다. QA에서 순서를 맞혀도 단독 주장 판정은 틀린다. hidden state 선형 probe AUC는 0.62다.
+  - 역재생하면 order AUC가 우연 수준 아래로 내려가는 대조가 있다.
+  - 목적은 judge 점수다. QA는 오르지 않는다(TempCompass MC 74.11→71.96, NExT-QA −0.72).
+  - **TSI와 데이터 구성 원리가 거의 같다.** 차이는 세 가지다. 우리는 QA 단일 forward의 시간 사용(σ)을 올리고, 보류 벤치로 일반화하며, VT-Contrast와 이중 해리를 보이고, 2B와 9B 규모를 비교한다.
+- 자기 생성 데이터 학습 계열의 학회 확인 결과:
+  - Video-STaR(ICLR 2025): 기존 라벨로 자기 답을 걸러 재학습한다.
+  - VideoSAVi(COLM 2025): 자기 비평으로 선호 쌍을 만든다.
+  - TPO(2501.13919): 학회 미확인.
