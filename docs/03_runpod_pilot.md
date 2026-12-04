@@ -154,3 +154,5 @@ scp -P <port> -i ~/.ssh/runpod_ed25519 root@<ip>:/workspace/vtc/pilot_results_Qw
 - 9B 캡션은 더 길고(평균 11.4단어, 2B 10.2), 두 절반이 같은 장면 요소를 더 자주 공유한다(Jaccard 중앙값 0.39, 2B 0.36).
 - 무작위 4쌍을 보면 내용 정확도는 비슷하거나 조금 낫다. 예: "a dog falls down", "jumps on top of".
 - H19c(로컬 tsn9c)의 표본 수는 사전 등록대로 `match_frac.py`로 tsn에 맞춘다.
+- 2026-12-04 21:50 H19c 큐 등록(로컬): tsn9c_s1–3. 9B 캡션(`outputs/tsi/half_captions_9b.jsonl`)을 쓰고, tsi_frac은 `match_frac.py` 결과 0.50/0.55/0.55다. 각 seed는 train → eval(orig, rev) → dev 순서이고, 20단계 작업 뒤, tv2/tvr 앞에 넣었다.
+  - 사용자 제안(결정 전): 본문은 9B("큰 모델은 신호가 있고, SI가 그것을 쓰게 한다"), 2B는 부록("자체 지각 한계 → 9B 묘사로 증류"). 9B probe와 H19c 결과를 보고 정한다.
