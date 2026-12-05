@@ -244,3 +244,8 @@ scp -P <port> -i ~/.ssh/runpod_ed25519 root@<ip>:/workspace/vtc/pilot_results_Qw
 - 원인 후보와 확인 방법:
   - (a) 9B base가 이미 TVBench 순서 과제를 잘 쓴다(2B base 44.8 → 9B 53.8). 확인: 9B knowing probe의 probe − output 차이. 차이가 작으면 쓸 여지가 작다.
   - (b) TSI 문항 형식(두 캡션 순서 MC/yes-no)이 설계 벤치마크 형식과 겹친다. 확인: 9B 보류 벤치에서 "순서" 과제(action_sequence, egocentric_sequence, Action Order)만 따로 본다. 현재 값은 −0.38, −1.33, −0.97로 오르지 않는다.
+
+### pod 종료 (2026-12-05 13:21 KST)
+- KNOWING_DONE(04:15 UTC) 뒤 결과를 모두 로컬로 받았다: `outputs/9b/`(결과 묶음 9 MB, 어댑터 9개 묶음 1.34 GB, 로그), `outputs/eval/9b/*_ho`, `outputs/knowing/9b_{base,lm_s1,tsn_s1}/probe.npz`(각 775 MB, zip 검사 정상). 내려받기 속도는 약 5.5–6 MB/s였다.
+- pod 8fg20hnbgpz3u7을 terminate했다. get-pod 조회는 404(pod not found)다. 가동 시간은 약 25시간(12-04 03:17 – 12-05 04:21 UTC)이고 A40 $0.59/h로 약 $14.8이다. 남은 잔액은 $2.54다.
+- 9B 영상 특징(`data/feats`)은 받지 않았다. 필요하면 `encode_feats.py`로 다시 만든다.
