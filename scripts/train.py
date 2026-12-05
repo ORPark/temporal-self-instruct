@@ -123,6 +123,45 @@ CAM_PARTNER = {"pan_left": "pan_right", "pan_right": "pan_left", "tilt_up": "til
 MC_TAIL = "Answer with the option's letter from the given choices directly."
 
 
+def _words(t):
+    return set(re.sub(r"[^a-z0-9 ]", " ", t.lower()).split())
+
+
+def inv_distractor(vid, tsi, pool, rng, tries=20):
+    """Stage 21 TSI-inv: a half caption of another TSI video whose word Jaccard with both own captions is < 0.6
+    (same rule as the TSI pool filter). Draws from the TSI-inv stream only."""
+    own = [_words(c) for c in tsi[vid]]
+    oc = None
+    for _ in range(tries):
+        ov = pool[min(int(rng.random() * len(pool)), len(pool) - 1)]
+        oc = tsi[ov][int(rng.random() < 0.5)]
+        ow = _words(oc)
+        if ov != vid and ow and all(len(ow & w) / len(ow | w) < 0.6 for w in own):
+            return oc
+    return oc
+
+
+def inv_qa(c1, c2, oc, r_fmt, r_pos, r_swap, r_which):
+    """Stage 21 TSI-inv: time-even twin of the TSI order fact (c1 = first-half caption, c2 = second-half caption,
+    oc = distractor). The answer does not depend on the playback direction.
+    yes/no (r_fmt < .5): 'Does this video show both "x" and "y"?' with (c1, c2) -> yes, or one own caption plus
+    the distractor -> no (r_pos); r_swap orders the two in the text. A/B: 'Which event appears in this video?'
+    with one own caption (r_which: c1 or c2) and the distractor; r_swap places the own caption first."""
+    lo = lambda t: t[0].lower() + t[1:] if t else t
+    keep = c1 if r_which < 0.5 else c2
+    if r_fmt < 0.5:
+        if r_pos < 0.5:
+            x, y = (c1, c2) if r_swap < 0.5 else (c2, c1)
+            ans = "yes"
+        else:
+            x, y = (keep, oc) if r_swap < 0.5 else (oc, keep)
+            ans = "no"
+        return f'Does this video show both "{lo(x)}" and "{lo(y)}"?' + chr(10) + "Answer yes or no.", ans
+    oa, ob = (keep, oc) if r_swap < 0.5 else (oc, keep)
+    q = "Which event appears in this video?" + chr(10) + f"A. {oa}" + chr(10) + f"B. {ob}" + chr(10) + MC_TAIL
+    return q, ("A" if r_swap < 0.5 else "B")
+
+
 def cam_qa(var, r_fmt, r_side):
     """Stage 15 M question for a synthetic camera move; the distractor is always the time-reversed move."""
     other = CAM_PARTNER[var]
@@ -246,6 +285,10 @@ def main():
     ap.add_argument("--cam_meta", default="outputs/tsi/cam_motion.jsonl")
     ap.add_argument("--v_lam", type=float, default=0.0, help="stage 18 TSI-V: TSI order fact asked from the video side (own rng stream)")
     ap.add_argument("--v_frac", type=float, default=0.5)
+    ap.add_argument("--inv_lam", type=float, default=0.0,
+                    help="stage 21 TSI-inv: time-even twin of the TSI order fact (presence QA from own half captions, own rng stream)")
+    ap.add_argument("--inv_frac", type=float, default=0.5)
+    ap.add_argument("--inv_rev_prob", type=float, default=0.5, help="TSI-inv: share of items shown with the video reversed (label unchanged)")
     ap.add_argument("--v_rev_prob", type=float, default=0.0, help="TSI-V: share of items asking 'c2, then c1' (answer = swapped clip)")
     ap.add_argument("--v_fmt", choices=("concat", "evalfmt", "rand"), default="concat",
                     help="TSI-V input: concat = stage 18 (two 4-slot clips, no separator); evalfmt = stage 18b TSI-V2 "
@@ -320,7 +363,9 @@ def main():
             x = json.loads(l); cam[x["vid"]] = x["variants"]
         print(f"camera-motion videos: {len(cam)}", flush=True)
     v_rng = random.Random(a.seed + 505)               # stage 18 TSI-V stream
+    inv_rng = random.Random(a.seed + 707)             # stage 21 TSI-inv stream
     assert a.v_lam == 0 or (a.tsi_lam > 0 and a.tsi_unit == "half"), "TSI-V needs the half-caption TSI pool"
+    assert a.inv_lam == 0 or (a.tsi_lam > 0 and a.tsi_unit == "half"), "TSI-inv needs the half-caption TSI pool"
     obj_rng, obj = random.Random(a.seed + 404), {}   # stage 15 arm O stream
     if a.obj_lam > 0:
         for l in open(a.obj_meta, encoding="utf-8"):
@@ -357,6 +402,7 @@ def main():
             print(f"TSI videos with >= 1 grounded slot pair ({rule}): {len(tsi)}, pairs {sum(map(len, tsi.values()))}", flush=True)
         else:
             print(f"TSI videos with distinct half captions ({rule}): {len(tsi)}", flush=True)
+    inv_pool = sorted(tsi) if a.inv_lam > 0 else []
     motion = {}
     if a.motion_path:
         n_all = n_bad = 0
@@ -675,6 +721,22 @@ def main():
                 scaler.scale(a.v_lam * vl / a.accum).backward()
                 rec.update(v=vl.item(), **({"v_mc": vl.item()} if r_fmt < 0.5 else {"v_yn": vl.item()}),
                            **({"v_r": vl.item()} if v_rev else {"v_f": vl.item()}))
+            if a.inv_lam > 0 and vid in tsi and inv_rng.random() < a.inv_frac:
+                # TSI-inv (stage 21): the time-even twin of the TSI order fact, same own half captions. Draws: gate,
+                # then 5 (format, positive/negative, text order, which own caption, reversal), then the distractor
+                # draws. Video reversed with prob inv_rev_prob (clock kept increasing); the label does not change.
+                r_fmt, r_pos, r_swap, r_which, r_rev = (inv_rng.random() for _ in range(5))
+                ic1, ic2 = tsi[vid]
+                ioc = inv_distractor(vid, tsi, inv_pool, inv_rng)
+                iq, ians = inv_qa(ic1, ic2, ioc, r_fmt, r_pos, r_swap, r_which)
+                inv_rev = r_rev < a.inv_rev_prob
+                bi = m.build(enc, iq, order=(list(range(T))[::-1] if inv_rev else list(range(T))), answer=ians)
+                ids_i = bi["input_ids"]; pli = bi["prompt_len"]
+                hi = fwd([ids_i], [bi["feats"]], [list(bi["grid"])])
+                il = F.cross_entropy((hi[0, pli - 1:len(ids_i) - 1] @ W.T).float(), torch.tensor(ids_i[pli:], device=dev))
+                scaler.scale(a.inv_lam * il / a.accum).backward()
+                rec.update(inv=il.item(), **({"inv_r": il.item()} if inv_rev else {"inv_f": il.item()}),
+                           **({"inv_yn": il.item()} if r_fmt < 0.5 else {"inv_mc": il.item()}))
             if a.obj_lam > 0 and vid in obj and obj_rng.random() < a.obj_frac:
                 r_var, r_fmt, r_side, r_perm = (obj_rng.random() for _ in range(4))
                 fam, oname, ovs = obj[vid]; ovar = ovs[min(int(r_var * len(ovs)), len(ovs) - 1)]

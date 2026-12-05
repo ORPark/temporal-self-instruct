@@ -2231,3 +2231,48 @@ base 대비:
 - 역재생 영상에서는 조금 덜 맞히고(−1.5), 답이 재생 방향을 따라 더 바뀐다(유지 −2.8~−3.9). "TSI는 시간 무관 문항을 흔들지 않는다"는 2B에서 거짓이고, "TAI보다 덜 흔든다"만 맞다.
   - 9B는 tsn − lm 짝수 유지가 −0.83 [−1.46, −0.19]로 손상이 작다.
 - base도 역재생 영상에서 시간 무관 문항 정확도가 7.2점 낮다(69.2 → 62.0). 역재생 영상은 자연스럽지 않고, 질문 문장으로 정한 짝수 분류에도 잡음이 있다. 따라서 답 유지 지표의 천장은 100이 아니다.
+
+## 21단계 사전등록: TSI-inv (시간 무관 짝 문항) (2026-12-05 11:40, 결과 전)
+사용자 승인("ㄱㄱ", 12-05).
+**동기:** 사후 분석(c6996fc)에서 2B TSI는 lm 대비 시간 무관(짝수) 문항의 역재생 답 유지가 −2.8~−3.9, 역재생 정확도가 −1.5였다. "TSI는 방향 정보를 필요한 질문에서만 쓴다"고 주장하려면 이 손상을 없애야 한다.
+**가설:** TSI의 순서 문항마다 같은 두 사건으로 만든 시간 무관 짝 문항을 정방향·역재생에서 같은 답으로 학습시키면, 모델이 "순서를 물을 때만 방향을 쓴다"를 배운다.
+
+**방법 (`scripts/train.py --inv_lam`)**
+- 손실: L = L_LM(NExT-QA) + λ_tsi·L_TSI + λ_inv·L_inv이고 λ_tsi = λ_inv = 1.0이다.
+  - L_inv는 답 토큰 교차 엔트로피(TSI와 같다)다. cam·V 보조처럼 주 backward 뒤에 따로 backward한다.
+- 데이터: 2B 자신의 반쪽 캡션(`outputs/tsi/half_captions.jsonl`)을 쓴다. TSI와 같은 풀(단어 Jaccard < 0.6, 617개 영상)이다. 벤치마크 데이터와 외부 라벨은 쓰지 않는다.
+- 빈도: TSI 풀 영상의 학습 행마다 확률 0.5(`--inv_frac`)로 붙인다. TSI 문항(`--tsi_frac 0.5`)과 기대 개수가 같다(1:1).
+  - 난수는 별도 흐름(seed + 707)이다. 따라서 LM 행, TSI 문항, 주 난수 흐름은 같은 seed의 tsn과 동일하다.
+  - 뽑기 순서: 게이트 1번, 이어서 형식·긍정/부정·문장 순서·남길 캡션·역재생 5번, 그다음 방해 캡션 뽑기.
+- 방해 캡션: 풀의 다른 영상에서 반쪽 캡션 하나를 고른다. 자기 두 캡션과 단어 Jaccard < 0.6이어야 하며 최대 20번 다시 뽑는다.
+  - CPU 확인(4,000문항): 규칙 위반 0, 답 분포는 yes 983, no 1,015, A 970, B 1,032다.
+- 문항(c1 = 앞 반쪽 캡션, c2 = 뒤 반쪽 캡션, oc = 방해 캡션; 확률 0.5씩):
+  - yes/no:
+    - 형식: `Does this video show both "{x}" and "{y}"?\nAnswer yes or no.` (x, y의 첫 글자는 소문자)
+    - 긍정: (x, y) = (c1, c2) 또는 (c2, c1), 답 `yes`
+    - 부정: 자기 캡션 하나(c1 또는 c2)와 oc를 임의 순서로 넣고, 답 `no`
+  - A/B:
+    - 형식: `Which event appears in this video?\nA. {..}\nB. {..}\nAnswer with the option's letter from the given choices directly.`
+    - 선택지: 자기 캡션 하나와 oc, 위치는 임의. 답은 자기 캡션의 글자.
+- 영상: 확률 0.5(`--inv_rev_prob`)로 슬롯 순서를 뒤집는다(시계는 증가 유지, TSI 역재생과 같은 방식). 정답은 바뀌지 않는다.
+- 프롬프트 틀: 평가·TSI와 같다. Qwen 채팅 템플릿에서 user 메시지 = [영상, 질문 텍스트]이고 시스템 프롬프트는 없다. `enable_thinking=False`이며 답 뒤에 `<|im_end|>\n`을 붙인다. 영상 토큰 앞에 `<{t:.1f} seconds>`를 쓴다.
+- 학습 설정: 2B tsn과 같다. 150 steps, accum 8, lr 1e-4, LoRA rank 16, `--lam 0 --tsi_lam 1.0 --tsi_frac 0.5 --tsi_rev_prob 0 --exclude_dev 1 --gc 1`. seed 1, 2, 3(run 이름 `tsinv_s{1,2,3}`).
+- 평가: `eval_bench.py --perturb orig,rev`(TempCompass, Vinoground, TOMATO)와 NExT-QA dev.
+
+**판정** (`judge_seeds.py --pair tsinv_sK:tsn_sK --dev tsinv_sK_dev:tsn_sK_dev`, 같은 seed의 tsn 기준, 3 seed)
+- H21a(선택성): 짝수 유지(시간 무관 문항의 역재생 답 유지) pooled CI 하한 > 0이고 seed마다 > 0.
+- H21b(사용 유지): 홀수 moved hit pooled ≥ −1(점 추정)이고 macro pooled ≥ −0.5(점 추정).
+- 안전: NExT-QA dev pooled ≥ −1.
+- 통과 = H21a, H21b, 안전을 모두 만족. 경계 규칙(2026-11-30)을 적용한다.
+- 기술용으로 함께 낸다:
+  - 짝수 문항의 원본·역재생 정확도와 둘 다 맞음
+  - 홀수 다지선다에서 바뀐 답 가운데 맞는 이동 비율
+  - tsinv − lm 짝수 유지(lm 수준으로 돌아오는가: ≥ −1)
+  - TSI 손실과 inv 손실 곡선(`inv_f`/`inv_r`, `inv_yn`/`inv_mc`)
+
+**결과 전 예측**
+- tsn 대비 짝수 유지 +1.5~+4, 홀수 moved hit −2~+1, macro −0.5~+0.5, dev ±0.5
+- 위험 1: 존재 문항이 쉬워서 inv 손실이 금방 0 근처로 가면 효과가 약하다(H21a 미달).
+- 위험 2: 역재생을 같은 답으로 가르치는 것이 방향 민감도 전체를 낮추면 moved hit가 떨어진다(H21b 미달).
+- 통과 확률 약 40%.
+- 큐: H19c(tsn9c) 묶음 뒤, tv2/tvr 앞. 스모크(2 steps)를 먼저 돌린다.
