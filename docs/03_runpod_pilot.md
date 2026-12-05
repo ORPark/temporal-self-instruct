@@ -201,3 +201,46 @@ scp -P <port> -i ~/.ssh/runpod_ed25519 root@<ip>:/workspace/vtc/pilot_results_Qw
   - 원본이 있던 3개 과제를 pod에서 추출하는 방법도 시도했지만 중단했다. 네트워크 디스크(mfs)에서 MotionBench 추출과 읽기를 다퉈 4분에 1개였고, MotionBench도 분당 100개에서 25개로 느려졌다.
 - 그다음 `logs/.done_data_ho`를 직접 만들고 `scale9b.sh`(AUTO_STOP=1)와 `knowing9b.sh`를 다시 띄운다. 완료된 단계는 건너뛴다.
 - 프레임은 모델과 무관하다(9B 특징은 pod에서 `encode_feats.py`로 새로 만든다). 따라서 결과는 pod에서 직접 추출한 것과 같다.
+
+## 19단계 보류 벤치마크 결과 (2026-12-05 13:20 KST, 3 seed, 기술용)
+실행: `scale9b.sh` ho_* 10개 run 모두 rc=0, ALL_DONE 04:02 UTC. run마다 MotionBench dev 4,017문항, TVBench 2,205문항을 채점했다. `judge_heldout.py` → `outputs/judge/stage19_9b_heldout.json`. 결과 파일은 `outputs/eval/9b/*_ho`에 있고, 묶음은 `outputs/9b/`에 있다.
+
+**정확도 (run 평균)**
+
+| 그룹 | MotionBench | TVBench |
+|---|---|---|
+| base | 59.72 | 53.83 |
+| LM-only (lm_s1–3) | 60.84 (59.97, 61.46, 61.09) | 54.91 (56.10, 54.24, 54.38) |
+| TSI (tsn_s1–3) | 60.36 (59.85, 60.52, 60.72) | 55.15 (54.88, 55.19, 55.37) |
+| TSI+M (cam_s1–3) | 59.83 (59.65, 59.80, 60.04) | 55.36 (55.33, 55.19, 55.56) |
+
+**비교 (문항별 run 평균 차이, 문항 부트스트랩 95% CI)**
+
+| 비교 | MotionBench | TVBench | 2B (TVBench) |
+|---|---|---|---|
+| TSI − LM-only (사전 등록) | −0.48 [−1.02, +0.05] | +0.24 [−0.68, +1.22] | +3.33 [+1.93, +4.71] |
+| TSI+M − LM-only (사전 등록) | **−1.01 [−1.75, −0.27]** | +0.45 [−0.50, +1.47] | |
+| TSI+M − base (사전 등록) | +0.11 [−0.94, +1.17] | +1.53 [−0.11, +3.08] | +3.67 [+1.71, +5.61] |
+| TSI − base | +0.64 [−0.34, +1.66] | +1.32 [−0.45, +3.04] | +3.14 [+1.18, +5.13] |
+| LM-only − base | **+1.12 [+0.18, +2.06]** | +1.07 [−0.57, +2.72] | −0.18 |
+| TSI+M − TSI | −0.53 [−1.11, +0.08] | +0.21 [−0.63, +1.06] | |
+
+**사전 등록 읽기 규칙**: 두 벤치마크 모두에서 CI 하한 > 0이면 "9B에서도 설계에 쓰지 않은 벤치마크로 일반화된다"고 쓴다.
+- 규칙 문언으로는 세 비교 모두 **미달**이다.
+- TSI+M − base TVBench는 하한 −0.11로 0에 걸친다. seed 셋 모두 base보다 높다(+1.50, +1.36, +1.72). 경계 규칙상 이 칸은 **경계**다. 같은 비교의 MotionBench(+0.11)는 차이가 없으므로, 두 벤치마크 조건은 경계 판정과 무관하게 충족하지 않는다.
+- 따라서 문장은 이렇게 쓴다: **"9B에서는 TSI가 설계에 쓰지 않은 두 벤치마크에서 LM-only보다 높지 않다."** 2B의 TVBench +3~4점은 9B에서 재현되지 않았다.
+
+**예측 대조**: TSI+M − base는 MotionBench −1~+2(+0.11, 맞음), TVBench +1~+4(+1.53, 맞음)다.
+
+**범주별 (기술용, 결과 후에만 봄)**
+- 학습한 arm 모두 base 대비 TVBench unexpected_action(+11~+15)과 object_count(+8.6~+10.4)가 오른다. LM-only도 같으므로 TSI 효과가 아니라 LoRA 학습 공통 효과다.
+- TSI − LM-only에서 CI가 0 위인 범주는 scene_transition +3.42 [+0.36, +6.67] 하나다. 2B에서는 egocentric_sequence +13.8, scene_transition +11.5였다.
+- TSI+M − TSI: moving_direction +2.16 [+0.29, +4.17]만 0 위다(2B +10). action_localization은 −3.75 [−6.46, −1.04]다.
+- TSI+M − LM-only의 MotionBench 하락은 Motion Recognition −1.08 [−2.14, −0.07]과 Location-related Motion −1.77 [−3.79, +0.24]에서 나온다.
+
+**해석 (결과 후)**
+- 9B의 H19a 통과(macro +1.29)는 설계 벤치마크(TempCompass, Vinoground, TOMATO)에만 해당한다. 효과는 사건 순서 계열 moved hit(+4.18)에 몰려 있었다. 보류 벤치마크에는 옮겨 가지 않는다.
+- 9B에서는 NExT-QA LoRA만으로도 MotionBench가 +1.1 오른다. TSI와 M은 그 위에 더하지 못하고, M은 MotionBench를 오히려 깎는다.
+- 원인 후보와 확인 방법:
+  - (a) 9B base가 이미 TVBench 순서 과제를 잘 쓴다(2B base 44.8 → 9B 53.8). 확인: 9B knowing probe의 probe − output 차이. 차이가 작으면 쓸 여지가 작다.
+  - (b) TSI 문항 형식(두 캡션 순서 MC/yes-no)이 설계 벤치마크 형식과 겹친다. 확인: 9B 보류 벤치에서 "순서" 과제(action_sequence, egocentric_sequence, Action Order)만 따로 본다. 현재 값은 −0.38, −1.33, −0.97로 오르지 않는다.
