@@ -2357,7 +2357,7 @@ Runpod pod에서 `knowing9b.sh`로 측정했다(base, lm_s1, tsn_s1, run당 3.4�
   - 21단계 TSI-inv의 동기("TSI가 시간 무관 문항을 흔든다")는 대부분 측정 착시였다. tsinv_s1은 깨끗한 집합에서 tsn과 같다.
 - 동결 규칙이므로 사전 등록 판정(H19, H21 등)은 rules_v2 그대로 둔다. 위 표는 사후 민감도 분석이다.
 
-### σ 규칙 v3 사후 민감도 분석 (2026-12-05 23:20, 사용자 "ㄱㄱ")
+### σ 규칙 v3 사후 민감도 분석 (2026-12-05 23:00, 사용자 "ㄱㄱ")
 - 사용자 결정: TSI-inv는 seed 1에서 멈춘다(동기가 σ 규칙 착시로 드러남). train_tsinv_s2는 중간에 끄고 `outputs/train/_aborted_tsinv_s2`로 옮겼다. tsinv_s2/s3 작업은 큐에서 뺐다(백업 `jobs/queue.bak_1205_droptsinv`). 큐는 eval_tv2_s2부터 이어 간다. **H21은 1 seed만 있어 사전 등록 판정을 내리지 않는다.**
 - `src/vtc/sigma_rules.py` v3(사후 전용, v1·v2 출력은 byte 동일 확인) → `outputs/sigma/rules_v3.jsonl`.
   - 변환 확장: "from A into B", "A followed by B" 패턴을 넣는다. 사전 PAIRS3: constructed/demolished, wilting/blooming, into/out of, removing/putting, turning on/off, first/last, earlier/later 등.
@@ -2382,7 +2382,7 @@ Runpod pod에서 `knowing9b.sh`로 측정했다(base, lm_s1, tsn_s1, run당 3.4�
   - H19c는 v3에서도 사용 기준을 만족한다(CI 하한 +0.90, seed 셋 모두 > 0). 판정 문언은 v2 그대로다.
   - 논문에서는 v2를 사전 등록 지표로 두고, v3와 깨끗한 짝수 집합을 "σ 규칙 누락에 대한 민감도 분석"으로 함께 보고한다.
 
-## 22단계 사전 등록: 구간 단위 knowing 대 순서 using (Vinoground, 2026-12-05 23:45, 결과 전)
+## 22단계 사전 등록: 구간 단위 knowing 대 순서 using (Vinoground, 2026-12-05 23:03, 결과 전)
 **동기**: 20단계 probe는 순서 질문의 답 자체를 내부 표현에서 읽었다. 출력과 같은 문제를 푸는 셈이라 knowing − using 차이가 작게(+2~3) 나올 수밖에 없다. 사용자 포지션("지각은 충분, 쓰는 능력이 부족")과 통합 논문 틀("상태는 보지만 조합을 못 한다")에 맞추면, knowing은 각 구간을 따로 맞히는 능력이고 using은 그것을 순서로 조합하는 능력이다.
 
 **문항** (`scripts/segment_knowing.py`, 학습 없음, 평가만)
