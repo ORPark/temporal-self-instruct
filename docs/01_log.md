@@ -2381,3 +2381,37 @@ Runpod pod에서 `knowing9b.sh`로 측정했다(base, lm_s1, tsn_s1, run당 3.4�
   - **TAI는 v3에서도 짝수 유지 −13.3**이다. M은 −2.9로 실제 비용이 있다.
   - H19c는 v3에서도 사용 기준을 만족한다(CI 하한 +0.90, seed 셋 모두 > 0). 판정 문언은 v2 그대로다.
   - 논문에서는 v2를 사전 등록 지표로 두고, v3와 깨끗한 짝수 집합을 "σ 규칙 누락에 대한 민감도 분석"으로 함께 보고한다.
+
+## 22단계 사전 등록: 구간 단위 knowing 대 순서 using (Vinoground, 2026-12-05 23:45, 결과 전)
+**동기**: 20단계 probe는 순서 질문의 답 자체를 내부 표현에서 읽었다. 출력과 같은 문제를 푸는 셈이라 knowing − using 차이가 작게(+2~3) 나올 수밖에 없다. 사용자 포지션("지각은 충분, 쓰는 능력이 부족")과 통합 논문 틀("상태는 보지만 조합을 못 한다")에 맞추면, knowing은 각 구간을 따로 맞히는 능력이고 using은 그것을 순서로 조합하는 능력이다.
+
+**문항** (`scripts/segment_knowing.py`, 학습 없음, 평가만)
+- 대상: Vinoground text 문항(영상당 1개, 1,000개) 가운데 정답 캡션이 "first A, then B" / "A then B" / "A before B" / "A after B"(after는 순서를 뒤집음)로 두 사건 조각으로 나뉘는 것이다. 조각은 각 3단어 이상이고 서로 달라야 한다.
+  - 결과: **819문항, 419쌍**(동작 478, 물체 197, 시점 144)이다. 캡션은 Vinoground 원본(사람 작성)이다.
+- knowing(구간): 8프레임·4슬롯 입력에서 슬롯 0만(1–2프레임), 또는 슬롯 3만(7–8프레임) 넣는다. 시각 표시는 둘 다 첫 슬롯 시각이다(시계로 위치를 알 수 없게).
+  - 프롬프트: system prompt 없음, Qwen chat template, user = [video, text], enable_thinking=False, 각 슬롯 앞에 `<{t:.1f} seconds>`.
+    ```
+    Which of the following happens in this video clip?
+    A. <사건 x>
+    B. <사건 y>
+    Answer with the option's letter from the given choices directly.
+    ```
+  - 두 보기 순서를 모두 묻고, 사건별 log-prob을 합해 고른다(위치 편향 제거).
+  - seg_first = 슬롯 0에서 첫 사건, seg_last = 슬롯 3에서 둘째 사건. **knowing = 둘 다 맞음.**
+- using(순서): 같은 영상의 기존 Vinoground text 문항(전체 영상, eval_bench `s_orig`)에서 "A before B"와 "B before A" 가운데 정답을 고름. (using 값은 이미 본 평가 결과이고, knowing만 새로 잰다.)
+- run: base, lm(1234), lm_s2, tsn_s1–3. 기준은 base다(20단계 H20b와 같음).
+
+**판정** (쌍 클러스터 부트스트랩 2000)
+- H22a(지각은 하는데 조합을 못 한다, base): knowing − using ≥ +10(점 추정)이고 CI 하한 > 0.
+- H22b(TSI는 아는 것을 쓰게 바꾼다): tsn_s1–3 각각의 (Δusing − Δknowing)(base 대비) pooled CI 하한 > 0, seed 셋 모두 > 0.
+- 기술용: P(using | knowing), P(using | not knowing), seg_first/seg_last, lm − base, 범주별(동작·물체·시점).
+- 경계 규칙(2026-11-30)을 적용한다.
+- 읽기 규칙:
+  - H22a가 통과하면 "두 사건을 각각 알아보는 문항 가운데 X%에서 순서를 틀린다"로 포지션을 직접 보인다.
+  - knowing ≤ using이면 구간 지각 자체가 병목이다. 이 경우 포지션은 구간 수준에서도 지지되지 않는다고 쓴다.
+
+**결과 전 예측**
+- base: seg_first·seg_last 75–88, knowing 60–75, using 약 59(전체 Vino text 59.1), knowing − using +5~+15. H22a 통과 확률 약 50%.
+- TSI: Δusing +8~+12(전체 Vino text 기준 이미 앎), Δknowing 0~+4 → Δusing − Δknowing +5~+10. H22b 통과 확률 약 65%.
+- P(using | knowing): base 60–70, TSI 75–85.
+- 한계: 슬롯 0·3이 두 사건의 경계와 맞는다는 보장은 없다(첫·마지막 1/4만 봄). 대명사 조각("he carves it")은 문맥 없이 모호할 수 있다.
