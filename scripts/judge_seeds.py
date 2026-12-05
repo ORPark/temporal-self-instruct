@@ -79,8 +79,9 @@ def main():
     ap.add_argument("--pair", action="append", default=[])
     ap.add_argument("--dev", action="append", default=[])
     ap.add_argument("--out", required=True)
+    ap.add_argument("--sigma", default="outputs/sigma/rules_v2.jsonl", help="v2 = frozen rule of every pre-registered judgment; v3 = post hoc sensitivity")
     a = ap.parse_args()
-    sig = load_sigma("outputs/sigma/rules_v2.jsonl")
+    sig = load_sigma(a.sigma)
     qtext = {it["qid"]: it["question"] for f in (BM.tempcompass, BM.vinoground, BM.tomato) for it in f()}
     groups = {"odd_all": lambda key, q: True,
               "motion_family": lambda key, q: key in MOTION_FAM,

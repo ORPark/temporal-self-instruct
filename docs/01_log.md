@@ -2356,3 +2356,28 @@ Runpod pod에서 `knowing9b.sh`로 측정했다(base, lm_s1, tsn_s1, run당 3.4�
   - M(카메라 합성)은 깨끗한 짝수에서 −2.6이다.
   - 21단계 TSI-inv의 동기("TSI가 시간 무관 문항을 흔든다")는 대부분 측정 착시였다. tsinv_s1은 깨끗한 집합에서 tsn과 같다.
 - 동결 규칙이므로 사전 등록 판정(H19, H21 등)은 rules_v2 그대로 둔다. 위 표는 사후 민감도 분석이다.
+
+### σ 규칙 v3 사후 민감도 분석 (2026-12-05 23:20, 사용자 "ㄱㄱ")
+- 사용자 결정: TSI-inv는 seed 1에서 멈춘다(동기가 σ 규칙 착시로 드러남). train_tsinv_s2는 중간에 끄고 `outputs/train/_aborted_tsinv_s2`로 옮겼다. tsinv_s2/s3 작업은 큐에서 뺐다(백업 `jobs/queue.bak_1205_droptsinv`). 큐는 eval_tv2_s2부터 이어 간다. **H21은 1 seed만 있어 사전 등록 판정을 내리지 않는다.**
+- `src/vtc/sigma_rules.py` v3(사후 전용, v1·v2 출력은 byte 동일 확인) → `outputs/sigma/rules_v3.jsonl`.
+  - 변환 확장: "from A into B", "A followed by B" 패턴을 넣는다. 사전 PAIRS3: constructed/demolished, wilting/blooming, into/out of, removing/putting, turning on/off, first/last, earlier/later 등.
+  - 보수 처리: 변환 결과는 항등인데 질문이나 보기에 시간 단서(CUE3: first, last, earlier, followed by, transform, turning into, order, sequence, begin, end 등)가 있으면 짝수가 아니라 invalid로 둔다.
+  - v2 → v3 이동: 짝수 3,170 → 2,483. 짝수 → 홀수 237개(속성 변화 154, 순서 33, 방향 23, 동작 21), 짝수 → invalid 450개(순서 158, 속성 변화 96, TOMATO 개수 56·visual cues 53, 동작 49), 홀수 → invalid 19개.
+- `judge_seeds.py`에 `--sigma`를 추가했다(기본값 v2, 사전 등록 판정은 모두 v2). 비교 결과는 `outputs/judge/v3/`에 있다.
+
+| 비교 | moved hit v2 → v3 | 짝수 유지 v2 → v3 | macro |
+|---|---|---|---|
+| TSI − LM (tsn_s1:lm, tsn_s2:lm_s2) | +7.72 → **+8.78** [+7.43, +10.15] | −3.22 → **−0.20 [−1.11, +0.64]** | +2.86 |
+| TSI − base (tsn_s1) | +8.72 → +9.56 | −4.32 → −1.69 [−2.82, −0.60] | +3.70 |
+| base+TAI − base | +21.64 → +21.86 | −15.05 → **−13.25 [−14.70, −11.84]** | +4.32 |
+| TSI − (base+TAI) | −12.92 → −12.30 | +10.73 → **+11.56** | −0.62 |
+| TSI+TAI − TSI | +13.12 → +13.02 | −6.31 → −6.16 | +1.05 |
+| TSI+M − TSI (3 seed) | +7.79 → +7.53 | −3.05 → −2.85 [−3.53, −2.19] | +1.34 |
+| H19c tsn9c − tsn (3 seed) | +1.77 → +1.59 [+0.90, +2.27] (seed +1.07/+1.07/+2.63) | −0.55 → −0.48 | +0.14 |
+| TSI-inv − TSI (seed 1) | +0.25 → −0.19 | +0.47 → −0.08 | −0.17 |
+
+- 읽기:
+  - v3에서 **TSI는 LM-only 대비 짝수 유지 차이가 없다**(−0.20, CI가 0 포함). moved hit 이득은 오히려 커진다(+8.8). 앞의 범주 분석(깨끗한 짝수 −0.1~−0.3)과 같은 결론이다.
+  - **TAI는 v3에서도 짝수 유지 −13.3**이다. M은 −2.9로 실제 비용이 있다.
+  - H19c는 v3에서도 사용 기준을 만족한다(CI 하한 +0.90, seed 셋 모두 > 0). 판정 문언은 v2 그대로다.
+  - 논문에서는 v2를 사전 등록 지표로 두고, v3와 깨끗한 짝수 집합을 "σ 규칙 누락에 대한 민감도 분석"으로 함께 보고한다.
