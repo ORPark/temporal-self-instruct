@@ -2730,3 +2730,43 @@ TSI − base:
   - 같은 시각 CPU 시험 프로세스가 돌고 있었다. 다음 작업은 정상으로 올라갔다.
   - ho_tvr_s3를 큐 맨 앞에 다시 넣었다.
   - 앞으로 CPU 시험은 `CUDA_VISIBLE_DEVICES=""`로 GPU를 아예 숨기고 돌린다.
+
+## 18b·18c단계 부록 결과: 보류 벤치마크 (2026-12-07 07:40)
+
+실행: ho_tv2_s1–3, ho_tvr_s1–3 모두 rc=0(12-06 22:4x – 12-07 05:21). ho_tvr_s3는 00:21 첫 시도에서 모델 적재 중 "CUDA device busy"로 rc=1이었고, 다시 큐에 넣어 01:37–02:52에 rc=0으로 끝났다. MotionBench dev 4,017문항, TVBench 2,205문항. `judge_heldout.py` → `outputs/judge/stage18bc_heldout.json`. 기술용이고 관문은 아니다(사전 등록 그대로).
+
+**정확도 (run 평균, 괄호는 seed 1, 2, 3)**
+
+| 그룹 | MotionBench | TVBench |
+|---|---|---|
+| base | 54.79 | 44.76 |
+| LM-only | 54.52 | 44.58 |
+| TSI | 54.64 | 47.91 |
+| TSI+M (cam) | 55.26 | 48.44 |
+| TSI+M+V (tmv) | 55.14 | 48.83 |
+| tv2 | 54.68 (53.77, 55.04, 55.24) | 48.39 (49.16, 47.98, 48.03) |
+| tvr | 55.30 (54.44, 55.96, 55.49) | 48.80 (49.12, 48.21, 49.07) |
+
+**비교 (문항 부트스트랩 95% CI)**
+
+| 비교 | MotionBench | TVBench |
+|---|---|---|
+| tvr − base | +0.51 [−0.60, +1.62] | **+4.04 [+2.01, +6.06]** |
+| tvr − LM-only | +0.78 [−0.02, +1.59] | **+4.22 [+2.77, +5.60]** |
+| tvr − TSI | **+0.66 [+0.07, +1.23]** | **+0.89 [+0.08, +1.69]** |
+| tvr − cam | +0.04 [−0.34, +0.41] | +0.36 [−0.27, +1.00] |
+| tvr − tv2 | **+0.61 [+0.25, +0.97]** | +0.41 [−0.21, +1.04] |
+| tv2 − base | −0.11 [−1.12, +1.02] | **+3.63 [+1.72, +5.52]** |
+| tv2 − tmv | −0.46 [−0.83, −0.06] | −0.44 [−1.13, +0.23] |
+
+- 18단계 부록과 같은 그림이다. TVBench에서 +4점, MotionBench에서는 base와 차이가 없다. tvr도 "두 보류 벤치마크로 일반화된다"고는 쓰지 않는다.
+- tvr은 TSI보다 두 벤치마크 모두 CI > 0이다. 그러나 cam(TSI+M)과는 차이가 없다. 보류 벤치마크에서 TSI 위 이득은 M에서 오고, V(tvr 형식)는 더하지 않는다.
+- tvr − tv2: MotionBench +0.61 [+0.25, +0.97]. 형식 무작위화(tvr)가 평가 형식 맞춤(tv2)보다 보류 벤치마크에서 조금 낫다. tv2는 tmv보다 MotionBench에서 −0.46이다. 평가 형식에 맞춘 V가 다른 벤치마크에서는 약간 손해라는 18b 해석(tv2 = 진단용)과 맞는다.
+- 범주별(결과 후에만 봄): tvr − base의 TVBench 이득은 moving_direction +22대, scene_transition, unexpected_action에 몰린다(18단계와 같다). tvr − tv2의 MotionBench 차이는 Motion Recognition +0.92, Location-related Motion +1.34에서 온다.
+
+## 23단계 실측 시간 (2026-12-07 07:40)
+
+- 0.8B 준비: enc_nextqa 4분, half caption 33분(818개, Jaccard < 0.6 통과 639개; 2B는 617개), enc_bench 13분, smoke 3분
+- base 평가 53분, dev 5분, 학습 150 step 약 28분(lm_s1 기준)
+- run 하나(학습+평가+dev) 약 1.5시간, 9개 run 약 13–14시간. knowing·TAI·보류까지 포함한 23단계 전체는 약 22–24시간으로 고친다(사전 추정 25–30시간). 끝나는 시각은 12-08 05–07시쯤이다.
+- 0.8B base: TempCompass MC 58.04, Y/N 61.76, CM 70.33, TOMATO 26.42, Vinoground T 27.6, V 22.2, G 7.2, NExT-QA dev 66.17. 2B base보다 TempCompass MC −9.4, Vino-T −8.8이고, Vino-V·G와 TOMATO는 같은 수준이다(둘 다 chance 근처).
