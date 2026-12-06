@@ -46,6 +46,15 @@ def load_feats(model_tag, store, vid, N):
     return torch.load(feat_path(model_tag, store, vid, N), weights_only=False)
 
 
+def merge_adapters(model, paths):
+    """Merge a comma-separated chain of LoRA adapters into the model weights, in order (stage 24: TEMPLE-style
+    DPO stages, each trained on top of the previous merged stage). Empty / None = no-op."""
+    from peft import PeftModel
+    for p in [x for x in (paths or "").split(",") if x]:
+        model = PeftModel.from_pretrained(model, p).merge_and_unload()
+    return model
+
+
 def load_video(bench, vid, N, max_pix=MAX_PIX):
     with open(os.path.join(FRAMES, bench, f"{vid}.pkl"), "rb") as f:
         rec = pickle.load(f)

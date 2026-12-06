@@ -173,6 +173,29 @@ def cam_qa(var, r_fmt, r_side):
     return q, ("A" if a_ == var else "B")
 
 
+CAM_FAM = {"pan_left": "pan", "pan_right": "pan", "tilt_up": "tilt", "tilt_down": "tilt", "zoom_in": "zoom", "zoom_out": "zoom"}
+CAM_FAM_PH = {"pan": "moves sideways (left or right)", "tilt": "moves vertically (up or down)", "zoom": "zooms (in or out)"}  # MC
+CAM_FAM_YN = {"pan": "move sideways", "tilt": "move vertically", "zoom": "zoom in or out"}                                   # yes/no
+FAMS = ("pan", "tilt", "zoom")
+PERMS3 = list(itertools.permutations(range(3)))
+
+
+def cam_inv_qa(var, r_fmt, r_side, r_perm):
+    """Stage 25 M-inv: the time-even twin of the M question on the same synthetic clip. It asks for the motion
+    family (pan / tilt / zoom), which both directions of a family share, so the answer does not change under
+    slot reversal (pan_left reversed = pan_right). yes/no (r_fmt < .5): the true family (r_side < .5) or one of
+    the other two (r_perm picks which); A/B/C: the three families in the order PERMS3[r_perm]."""
+    fam = CAM_FAM[var]
+    if r_fmt < 0.5:
+        others = [f for f in FAMS if f != fam]
+        asked = fam if r_side < 0.5 else others[int(r_perm < 0.5)]
+        return f"Does the camera {CAM_FAM_YN[asked]} in this video?\nAnswer yes or no.", ("yes" if asked == fam else "no")
+    order = [FAMS[i] for i in PERMS3[min(int(r_perm * 6), 5)]]
+    q = ("What kind of camera motion is shown in this video?\n"
+         + "".join(f"{'ABC'[k]}. The camera {CAM_FAM_PH[f]}.\n" for k, f in enumerate(order)) + MC_TAIL)
+    return q, "ABC"[order.index(fam)]
+
+
 OBJ_YN = {"move_left": "move to the left", "move_right": "move to the right", "move_up": "move up",
           "move_down": "move down", "grow": "get bigger", "shrink": "get smaller",
           "rot_cw": "rotate clockwise", "rot_ccw": "rotate counterclockwise"}                  # yes/no questions
@@ -283,6 +306,9 @@ def main():
     ap.add_argument("--cam_lam", type=float, default=0.0, help="stage 15 M: synthetic camera-motion QA weight (own rng stream)")
     ap.add_argument("--cam_frac", type=float, default=0.4)
     ap.add_argument("--cam_meta", default="outputs/tsi/cam_motion.jsonl")
+    ap.add_argument("--cam_inv_lam", type=float, default=0.0, help="stage 25 M-inv: time-even camera-family QA weight (own rng stream)")
+    ap.add_argument("--cam_inv_frac", type=float, default=0.4)
+    ap.add_argument("--pre_adapters", default="", help="stage 24: comma list of LoRA adapters merged in order before the new LoRA")
     ap.add_argument("--v_lam", type=float, default=0.0, help="stage 18 TSI-V: TSI order fact asked from the video side (own rng stream)")
     ap.add_argument("--v_frac", type=float, default=0.5)
     ap.add_argument("--inv_lam", type=float, default=0.0,
@@ -325,6 +351,10 @@ def main():
 
     m = VTModel(vision_on_gpu=False)
     from peft import LoraConfig, get_peft_model
+    if a.pre_adapters:
+        from vtc.core import merge_adapters
+        m.model = merge_adapters(m.model, a.pre_adapters)
+        print("merged pre-adapters:", a.pre_adapters, flush=True)
     if a.gc:
         m.model.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
     cfg = LoraConfig(r=a.rank, lora_alpha=2 * a.rank, lora_dropout=0.05, bias="none",
@@ -358,7 +388,8 @@ def main():
             x = json.loads(l)
             st[x["vid"]] = (x["subject"], [tuple(v) if v else None for v in x["S"]], tuple(x["ask"]), x["moving"])
         print(f"state-trace videos: {len(st)} (moving {sum(v[3] for v in st.values())}), target {a.st_target}", flush=True)
-    if a.cam_lam > 0:
+    cinv_rng = random.Random(a.seed + 909)            # stage 25 M-inv stream
+    if a.cam_lam > 0 or a.cam_inv_lam > 0:
         for l in open(a.cam_meta, encoding="utf-8"):
             x = json.loads(l); cam[x["vid"]] = x["variants"]
         print(f"camera-motion videos: {len(cam)}", flush=True)
@@ -659,6 +690,19 @@ def main():
                 cl = F.cross_entropy((hc[0, plc - 1:len(ids_c) - 1] @ W.T).float(), torch.tensor(ids_c[plc:], device=dev))
                 scaler.scale(a.cam_lam * cl / a.accum).backward()
                 rec.update(cam=cl.item())
+            if a.cam_inv_lam > 0 and vid in cam and cinv_rng.random() < a.cam_inv_frac:
+                # Stage 25 M-inv: own stream (gate, then 4 draws); same synthetic clips as M, family question
+                # whose answer is shared by both directions (time-even). Separate backward like M.
+                r_var, r_fmt, r_side, r_perm = (cinv_rng.random() for _ in range(4))
+                vs = cam[vid]; var = vs[min(int(r_var * len(vs)), len(vs) - 1)]
+                ciq, cians = cam_inv_qa(var, r_fmt, r_side, r_perm)
+                enc_ci = load_feats(MODEL_TAG, "nextqa_cam", f"{vid}__{var}", 8)
+                bci = m.build(enc_ci, ciq, order=list(range(enc_ci["grid"][0])), answer=cians)
+                ids_ci = bci["input_ids"]; plci = bci["prompt_len"]
+                hci = fwd([ids_ci], [bci["feats"]], [list(bci["grid"])])
+                cil = F.cross_entropy((hci[0, plci - 1:len(ids_ci) - 1] @ W.T).float(), torch.tensor(ids_ci[plci:], device=dev))
+                scaler.scale(a.cam_inv_lam * cil / a.accum).backward()
+                rec.update(cam_inv=cil.item(), **({"cam_inv_yn": cil.item()} if r_fmt < 0.5 else {"cam_inv_mc": cil.item()}))
             if a.v_lam > 0 and vid in tsi and v_rng.random() < a.v_frac:
                 # TSI-V (stage 18): the TSI order fact queried from the video side. Two clips of the same video
                 # in one input: the original and the one with its halves swapped ("c2, then c1"), in random

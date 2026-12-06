@@ -33,6 +33,7 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--model", default=os.environ.get("VTC_MODEL", "Qwen/Qwen3.5-2B"))
     ap.add_argument("--adapter", default=None)
+    ap.add_argument("--pre_adapters", default="", help="comma list of LoRA adapters merged in order before --adapter (stage 24)")
     ap.add_argument("--frames", type=int, default=8)
     ap.add_argument("--perturb", default="orig")
     ap.add_argument("--benches", default="tempcompass,vinoground,tomato")
@@ -44,6 +45,10 @@ def main():
     torch.manual_seed(0)
     m = VTModel(a.model, vision_on_gpu=False)
     tag = a.model.split('/')[-1]
+    if a.pre_adapters:
+        from vtc.core import merge_adapters
+        m.model = merge_adapters(m.model, a.pre_adapters)
+        m.model.eval()
     if a.adapter:
         from peft import PeftModel
         m.model = PeftModel.from_pretrained(m.model, a.adapter).merge_and_unload()

@@ -2629,3 +2629,104 @@ TSI − base:
 **실행** (큐, 지금 진행 중인 ho_tvr/ho_tv2 뒤)
 - 순서: 특징 인코딩(NExT-QA) → 캡션 → 특징 인코딩(벤치) → smoke(2 step 학습 + 2영상 평가) → base 평가·dev → seed마다 lm, tsn, vtc(학습 → 평가 → dev) → probe·프로파일·TAI → 보류 벤치마크 인코딩·평가
 - 시간: 실측 전 추정으로 약 25–30시간이다. smoke 뒤에 실측으로 고친다.
+
+## 통합 틀 제안과 24·25·23b단계 사전 등록 (2026-12-07 01:00, 결과 전)
+**사용자 결정 (12-07 00:00 "해보자")**: 아래 세 실험을 진행한다. 이름(TSI의 S를 "Self-supervised"로 바꾸는 안)은 아직 확정하지 않았다.
+
+**통합 틀 (제안)**
+- TSI 원형과 M은 같은 문항이다. 이름 붙일 수 있는 두 상태가 어떤 순서로 나타났는지 묻는다.
+- 정답은 우리가 시간 축을 배치한 방식으로만 정해지고, 오답 보기는 시간을 뒤집은 것이다.
+- 차이는 상태를 어디서 가져오느냐다.
+  - TSI: 모델이 직접 묘사한 사건(의미 상태)
+  - M: 우리가 만든 화면 틀 변화(기하 상태)
+- V는 같은 사실을 영상 쪽에서 묻는다.
+- 상태 없이 방향만 묻는 AoT 대조군은 효과가 없었다(6.3). 그래서 원리는 "시간 방향 감지"가 아니라 "상태를 시간 순서로 엮는 연습"이다.
+- 25단계는 각 상태에 대해 역재생해도 답이 같은 짝 문항을 더해, 학습도 평가(σ)처럼 "질문마다 역재생 시 답이 어떻게 변해야 하는지"를 양쪽 다 가르치게 한다.
+
+### 24단계: TEMPLE식 맞대결 (같은 2B, 같은 NExT-QA 영상, 같은 8프레임)
+**대상**: TEMPLE(Li 외, AAAI 2026, arXiv 2503.16929, 코드 github.com/lscpku/TEMPLE).
+- 같은 모델이 쓴 클립 캡션을 요약한다. 원래 순서 요약을 chosen, 교란(빼기·섞기·뒤집기)한 캡션 목록의 요약을 rejected로 둔다.
+- DPO를 커리큘럼으로 하고, 그 뒤에 SFT를 한다.
+- 원 논문 2B(Qwen2-VL-2B) 결과는 TempCompass MC 64.6 → 64.6, Vinoground text 26.4 → 28.0이다. 본문 표에 그대로 인용한다.
+
+**재구현** (공개 코드를 읽고 따랐다. 바꾼 점은 모두 아래에 적는다.)
+- 데이터(`scripts/temple_data.py`, 2B 자신이 생성, 외부 모델 없음):
+  - 클립은 slot 1개(2프레임)다. TEMPLE num_frames_per_clip = 2와 같다. 영상당 N = 4클립이다.
+  - 클립 캡션(greedy, 최대 320토큰. TEMPLE은 2048토큰, 디코딩 인자 없음):
+    - 클립 0: user = [`Describe this video in detail. \n\nVideo: `, 영상(slot 0)]
+    - 클립 i ≥ 1: user = [`You will be presented with two continuous video clips from a video. \nFirst, describe the visual information in the video clip 2.\nThen, analyze the possible connections between the two video clips.\nFinally, focusing on the analyses above, write a detailed caption for video clip 2. \n\nVideo clip 1: `, 영상(slot i−1), `\nVideo clip 2: `, 영상(slot i)]
+    - 영상 항목마다 자기 시각 `<t seconds>`를 붙인다. system prompt는 없고 `enable_thinking=False`다.
+    - TEMPLE postprocess_diff_cap_response를 그대로 적용한다(마지막 줄, "caption:" 접두 제거, "video clip 2" → "this video clip" 등).
+  - 요약(텍스트만, 영상 없음): `You will be given a list of captions. Each caption corresponds to a video clip sequentially extracted from a video. ` + `Your task is to write a detailed caption for the entire video which describes the events in the video in chronological order. Please narrate the video in a fluent and coherent way without any redundant information, while keeping as many details as possible. Provide your answer directly in a single paragraph. ` + `\n\n` + `- Caption {i+1}: {clip}` 줄들.
+    - 이 과제 문장의 둘째·셋째 문장은 저장소를 읽어 옮겼다. 저장소 원문과 단어 단위로 조금 다를 수 있다.
+    - 샘플링: temperature 0.7, repetition_penalty 1.05(TEMPLE 값), top_k 0, top_p 1.0, 최대 320토큰(TEMPLE 8192). 영상 하나의 요약 7개를 한 배치로 생성한다. 0.8B에서 배치 출력이 하나씩 만든 출력과 같음을 확인했다.
+  - 교란(TEMPLE 코드와 같음):
+    - drop: max(1, N // m)개 클립만 남긴다(무작위, 순서 유지).
+    - shuffle: 크기 max(1, N // m)인 덩어리의 순서를 섞는다. 항등 순서는 다시 뽑는다(바꾼 점: N = 4, m = 2에서는 원 코드가 절반 확률로 목록을 그대로 둔다).
+    - reverse: 덩어리 순서를 뒤집는다.
+    - N = 4에서는 TEMPLE의 m = 16, 8, 4가 모두 덩어리 크기 1이 되므로, 4단계 커리큘럼이 m = 4(쉬움)와 m = 2(반쪽)의 2단계로 줄어든다(바꾼 점).
+  - chosen은 원래 목록 요약 1개이고, 영상 안의 모든 쌍이 공유한다(TEMPLE과 같음). rejected는 교란 목록 요약이다.
+  - 쌍 필터(TEMPLE convert_to_swift와 같음):
+    - drop은 len(chosen) ≤ len(rejected)이면 뺀다.
+    - chosen이 rejected의 부분 문자열이면 뺀다.
+    - shuffle·reverse는 길이 비(긴 쪽/짧은 쪽)가 1.5를 넘으면 뺀다.
+  - 쌍 프롬프트: user = [영상(4 slot), TEMPLE cap_insts 6개 중 하나(영상별 고정 난수)].
+  - 영상: TSI 풀(TSI와 같은 영상) 중 vid 정렬 앞쪽 **400개**다. 617개 전부는 생성에 약 17시간이 걸릴 것으로 추정되어 400개(약 12시간)로 줄였다.
+- DPO(`scripts/train_dpo.py`):
+  - 단계는 m = 4 → m = 2이고, 단계마다 1 epoch다.
+  - 다음 단계는 앞 단계 어댑터를 합친 모델에서 시작하고, reference도 그 모델이다(TEMPLE과 같음).
+  - sigmoid DPO, β = 0.1(ms-swift·TRL 기본값, TEMPLE은 지정 안 함), 응답 로그확률 합, NLL 항 없음.
+  - LoRA r32·α64는 언어 모델의 모든 선형층에 붙인다(우리 target 집합). 비전은 고정이다.
+  - lr 5e-6, warmup 5%, cosine, 유효 배치 16, 응답 최대 512토큰.
+  - seed k가 순서와 LoRA 초기화를 정한다.
+- SFT: `train.py --pre_adapters <DPO 단계 어댑터들>` 위에 LM-only 레시피를 얹는다(`--steps 150 --accum 8 --lr 1e-4 --rank 16 --lam 0 --exclude_dev 1 --gc 1 --seed k`). run 이름은 `temple_s{k}`다.
+  - TEMPLE의 SFT(LLaVA-Video 6만 개, ViT 학습)는 우리 LM-only SFT로 바꿨다. 모든 arm이 같은 SFT 데이터와 고정 ViT를 쓰게 하기 위해서다.
+- 평가: `eval_bench --pre_adapters … --adapter …`(orig + rev), dev
+- 같은 레시피의 LM-only 대조군 `lmx_s1–3`(--exclude_dev 1, seed 1–3)도 새로 돌린다. 지금 2B LM-only는 lm(seed 1234)과 lm_s2뿐이고 레시피가 다르다. 그래서 temple − lmx(DPO 사전 정렬의 순효과)를 잰다.
+
+**판정** (σ v2 동결, 같은 seed 짝, 3 seed, 경계 규칙 적용)
+- **H24 (TSI가 TEMPLE식보다 확실히 낫다)**: `judge_seeds.py --pair tsn_sK:temple_sK`에서 **macro와 홀수 moved hit 둘 다** pooled CI 하한 > 0이고 seed 셋 모두 > 0이어야 한다.
+- 기술용:
+  - temple − lmx, tvr − temple, tsn − lmx
+  - 지표별 값, 짝수 유지(v2·v3), dev
+  - DPO 학습 곡선(margin, 정확도)
+  - 캡션이 잘린 비율, 쌍 수
+- 예측:
+  - temple − lmx macro −0.5~+1.0(원 논문 2B와 같은 방향의 작은 효과)
+  - tsn − temple: macro +1.5~+3.5, moved hit +5~+9
+  - H24 통과 확률 약 70%
+  - 쌍 수 1,400–2,000
+
+### 25단계: 2B 전체 방법 (tvr + 시간 불변 짝)
+- run `full_s{k}`: tvr_s{k}와 같은 인자에 다음을 더한다.
+  - `--inv_lam 1.0 --inv_frac 0.5 --inv_rev_prob 0.5`: TSI-inv, 21단계와 같다. "두 사건이 모두 나오나" 또는 "어느 사건이 나오나"를 묻고, 영상은 절반 확률로 역재생하며 답은 그대로다.
+  - `--cam_inv_lam 1.0 --cam_inv_frac 0.4`: M-inv, 새로 추가했다. 아래 설명.
+- M-inv(`train.py cam_inv_qa`, 별도 난수 흐름 seed + 909, 게이트 다음 4번 추첨):
+  - M과 같은 합성 클립을 쓰고, 움직임 계열을 묻는다. 계열은 두 방향이 공유하므로 역재생해도 답이 같다.
+  - yes/no(50%): `Does the camera {move sideways | move vertically | zoom in or out} in this video?\nAnswer yes or no.`(진짜 계열 50%, 나머지 둘 중 하나 50%)
+  - A/B/C(50%): `What kind of camera motion is shown in this video?\nA. The camera moves sideways (left or right).\nB. The camera moves vertically (up or down).\nC. The camera zooms (in or out).\nAnswer with the option's letter from the given choices directly.`(보기 순서는 6가지 순열 중 추첨)
+  - 프롬프트 틀은 M과 같다. 2만 번 추첨에서 답 분포가 고른 것을 확인했다.
+- 손실: L = L_LM + CE_TSI + CE_M + CE_V + 1.0·CE_TSI-inv + 1.0·CE_M-inv. 모두 3토큰 평균 CE이고, 보조 항은 따로 backward한다.
+- 평가: eval(orig + rev), dev, vseg
+- **판정 H25 (full − tvr, 같은 seed)**:
+  - 주 기준: 짝수 유지(σ v3, 사후에 만들었지만 이 run의 결과 전에 고정한 규칙)의 pooled CI 하한 > 0이고 seed 셋 모두 > 0
+  - 안전 조건(점 추정): moved hit(v3) ≥ −1, macro ≥ −0.5, V1 ≥ −1, dev ≥ −1
+  - 기술용: 깨끗한 짝수 집합(`even_clean.py`, 2,279문항), v2 짝수 유지, 지표별 값
+- 예측: v3 짝수 유지 +1~+2.5, moved hit −1~+0.5, macro −0.3~+0.3. 통과 확률 약 50%.
+
+### 23b단계: 0.8B에 M 추가
+- `make_cam_motion.py --meta outputs/tsi/cam_motion_08b.jsonl`(VTC_MODEL 0.8B, 같은 영상 풀, 0.8B 비전으로 인코딩)
+- run `08b/cam_s{k}`: 08b/tsn_s{k} 인자에 `--cam_lam 1.0 --cam_meta outputs/tsi/cam_motion_08b.jsonl`를 더한다. 평가는 eval과 dev다.
+- **판정 H23c**: cam − tsn(0.8B), H19b와 같은 기준이다(사용 또는 성능, 안전 조건).
+- 예측: moved hit +4~+9, macro +0.5~+1.5. 통과 확률 약 60%.
+
+### 실행 순서와 시간 (추정)
+- 순서: 지금 큐(보류 벤치마크, 23단계 0.8B) → TEMPLE 데이터(약 12시간) → full_s1–3(약 14시간) → temple_s1–3(DPO, SFT, 평가, dev, 약 13시간) → lmx_s1–3(약 8시간) → 0.8B M(약 8시간)
+- 모두 끝나는 시점은 12-11 전후로 추정한다.
+- CPU 시험(0.8B, fp32)에서 TEMPLE 데이터 생성, DPO 2단계, 어댑터 합친 SFT, `--pre_adapters` 평가, M-inv 학습이 오류 없이 돈 것을 확인했다.
+
+### 운영 기록
+- 00:21 ho_tvr_s3가 모델을 GPU에 올리다 "CUDA device busy or unavailable"로 실패했다(rc = 1).
+  - 같은 시각 CPU 시험 프로세스가 돌고 있었다. 다음 작업은 정상으로 올라갔다.
+  - ho_tvr_s3를 큐 맨 앞에 다시 넣었다.
+  - 앞으로 CPU 시험은 `CUDA_VISIBLE_DEVICES=""`로 GPU를 아예 숨기고 돌린다.
