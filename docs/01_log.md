@@ -2554,3 +2554,78 @@ TSI − base:
 **다음 (사전 등록 그대로)**
 - V1이 통과했으므로 보류 벤치마크 `ho_tvr_s1–3`, `ho_tv2_s1–3`(MotionBench, TVBench, 기술용)을 큐에 넣었다.
 - 21:13에 시작했다. 개당 약 75분이라 7–8시간 걸린다.
+
+## 23단계 사전 등록: 0.8B 규모 — 작은 모델에서 TSI, VT-Contrast, TAI (2026-12-06 22:10, 결과 전)
+**사용자 결정 (2026-12-06 21:50)**: 본문은 작은 모델 포지션으로 간다. 근거는 VT-Contrast 원 논문(EMNLP 2026)이 Qwen3.5 0.8B·2B·4B만으로 accept된 것이다. 0.8B를 로컬에 추가하고, 9B TAI는 사용자가 pod 잔액을 충전한 뒤 정한다.
+
+**목적**
+- 작은 모델 구간(0.8B, 2B)에서 TSI 효과가 재현되는지 본다.
+- TSI가 VT-Contrast와 TAI보다 나은지 본다.
+- 크기 추세(0.8B → 2B → 9B)를 본다.
+
+**모델**: Qwen/Qwen3.5-0.8B, fp16, 로컬 GTX 1060.
+- LLM은 24층·1,024차원, 비전 인코더는 12층·768차원이다(2B는 24층·2,048차원, 비전 24층).
+- 비전 인코더가 다르므로 모든 특징을 0.8B로 새로 인코딩한다. 저장 위치는 `data/feats/Qwen3.5-0.8B/`이다.
+- 모든 작업에 `VTC_MODEL=Qwen/Qwen3.5-0.8B`를 준다. 출력은 `outputs/{train,eval,knowing}/08b/<run>`이다.
+
+**TSI 캡션 (self-instruct, 0.8B 자신의 것)**: `gen_half_captions.py --out outputs/tsi/half_captions_08b.jsonl`
+- NExT-QA 8프레임을 4 slot으로 넣고, 앞 절반(slot 0–1)과 뒤 절반(slot 2–3)을 따로 묘사시킨다.
+- 프롬프트: system prompt 없음, Qwen chat template, user = [절반 영상, 텍스트], `enable_thinking=False`. 텍스트는 `Describe the main action in this video in one short sentence.`
+- greedy 디코딩, 최대 24토큰이다. 2B, 9B와 같다.
+- 두 캡션의 단어 Jaccard가 0.6 이상이면 그 영상은 TSI 풀에서 뺀다(train.py 규칙, 2B·9B와 같음).
+
+**TSI 문항** (2B·9B와 같다. c1 = 앞 절반 캡션, c2 = 뒤 절반 캡션, 정방향만, `--tsi_rev_prob 0`)
+- 확률 0.5로 yes/no 문항: `Does "{x}" happen before "{y}" in this video?\nAnswer yes or no.`
+  - (x, y)는 (c1, c2) 또는 (c2, c1)이다. 정답은 (c1, c2)일 때 yes다.
+- 확률 0.5로 A/B 문항: `Which option describes the order of events in this video?\nA. {..}\nB. {..}\nAnswer with the option's letter from the given choices directly.`
+  - 보기는 "c1, then c2"와 "c2, then c1"이고 위치는 임의다.
+- 프롬프트 틀: system prompt 없음, user = [영상, 질문], 영상 slot마다 앞에 `<{t:.1f} seconds>`, `enable_thinking=False`. 답 뒤에 `<|im_end|>\n`을 붙인다.
+
+**run (seed 1, 2, 3; 학습 설정은 2B·9B와 같음)**
+- 공통: NExT-QA LoRA(r16, α32, 비전 고정), 150 step × accum 8, lr 1e-4, `--exclude_dev 1 --gc 1`
+- `lm_s{k}`(LM-only): L = L_LM
+- `tsn_s{k}`(TSI): L = L_LM + 1.0 · CE_TSI(답 + `<|im_end|>` + 줄바꿈 3토큰 평균). TSI 풀 영상의 학습 행마다 확률 0.5로 TSI 문항을 붙인다.
+- `vtc_s{k}`(VT-Contrast 재구현): L = L_LM + 1.0 · L_con(`--lam 1.0 --M 4`)
+  - r(U)는 21–24층 출력에서 마지막 slot 영상 토큰을 평균한 값이다.
+  - 앵커는 원래 영상, 양성은 마지막이 아닌 slot 하나를 뺀 영상, 음성은 정규화 Kendall 거리 기준 hard slot 순열 4개다.
+  - InfoNCE(코사인/τ = 0.1)를 쓴다. 2B vtc_l1과 같고, 다른 점은 seed 1–3과 `--exclude_dev 1`뿐이다.
+- base(학습 없음)
+- TAI(Before It Fades 재구현, 학습 없음): base와 tsn_s1에 적용한다.
+  - 각 모델 자신의 τ̂ 프로파일 정점 L_src를 쓴다(knowing_tai probe → knowing_analyze → profile.json).
+  - β = 0.7은 2B와 같고 결과 전에 고정한다.
+
+**평가**
+- `eval_bench --perturb orig,rev`(TempCompass, Vinoground, TOMATO)와 NExT-QA dev
+- knowing probe: base, lm_s1, tsn_s1(TempCompass 시간 홀수 예/아니오 1,170문항, 20단계와 같음)
+- 보류 벤치마크(MotionBench dev, TVBench): base, lm_s1–3, tsn_s1–3
+
+**판정** (σ는 동결 rules_v2이고 v3는 민감도로 함께 낸다. 경계 규칙(2026-11-30)을 적용한다.)
+- **H23a (0.8B에서 TSI가 듣는다)**: `judge_seeds.py --pair 08b/tsn_sK:08b/lm_sK --dev …`. H19a와 같은 기준이다.
+  - 사용: 홀수 moved hit pooled CI 하한 > 0이고 seed 셋 모두 > 0
+  - 성능: macro pooled CI 하한 > 0이고 seed 셋 모두 > 0
+  - 안전: 짝수 유지 ≥ −3, dev ≥ −1. 사용 기준으로 통과할 때는 macro ≥ −0.5도 요구한다.
+  - 통과 = 안전 + (사용 또는 성능)
+- **H23b (TSI가 VT-Contrast보다 낫다)**: `--pair 08b/tsn_sK:08b/vtc_sK`. macro pooled CI 하한 > 0이고 seed 셋 모두 > 0이어야 한다.
+- **기술용**
+  - TAI 세 비교: base+TAI − base, tsn_s1 − (base+TAI), tsn_s1+TAI − tsn_s1. 각각 macro, moved hit, 짝수 유지(v2·v3), 깨끗한 짝수.
+  - vtc − lm
+  - knowing gap(probe − 출력), Δ출력 − Δprobe
+  - 보류 벤치마크 tsn − lm, tsn − base
+  - 크기 추세 표: TSI − LM-only의 macro와 moved hit를 0.8B, 2B, 9B로 나란히 둔다.
+- **읽기 규칙**
+  - H23a가 통과하고 0.8B TSI − LM macro가 9B 값(+1.29) 이상이면 "TSI 효과는 작은 모델(0.8B, 2B)에서 크고 9B에서 줄어든다"고 쓴다.
+  - H23a가 미달이면 "0.8B는 자기 캡션으로 순서를 배우지 못한다"고 쓰고 캡션 품질(Jaccard 통과 수, TSI 손실 곡선)로 진단한다. 이 경우 작은 모델 구간의 하한으로 보고한다.
+
+**결과 전 예측**
+- Jaccard 통과 영상 수: 450–620(2B 617, 9B 592). 작은 모델은 두 절반을 같은 문장으로 쓰는 경우가 더 많을 것이다.
+- 0.8B base macro: 38–43(2B 44.3, 9B 52.5)
+- H23a: moved hit +4~+10, macro +1~+3.5. 통과 확률 약 60%.
+- H23b: tsn − vtc macro +2~+6. 통과 확률 약 70%. vtc − lm macro는 −5~0이다.
+- TAI: base macro +1~+4, 짝수 유지 −8~−16. TSI − TAI 짝수 유지 +6~+12.
+- knowing: probe 55–62, gap +2~+5(2B와 비슷)
+- 보류 벤치마크 tsn − lm: MotionBench −1~+1, TVBench 0~+3
+- 0.8B TSI − LM macro ≥ 9B(+1.29)일 확률은 약 65%다.
+
+**실행** (큐, 지금 진행 중인 ho_tvr/ho_tv2 뒤)
+- 순서: 특징 인코딩(NExT-QA) → 캡션 → 특징 인코딩(벤치) → smoke(2 step 학습 + 2영상 평가) → base 평가·dev → seed마다 lm, tsn, vtc(학습 → 평가 → dev) → probe·프로파일·TAI → 보류 벤치마크 인코딩·평가
+- 시간: 실측 전 추정으로 약 25–30시간이다. smoke 뒤에 실측으로 고친다.
