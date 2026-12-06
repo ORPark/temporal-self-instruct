@@ -1,0 +1,157 @@
+{
+ "rules": "pre-registered in docs/01_log.md stage 16 ST-0b (2026-11-29)",
+ "modirect/KTH": {
+  "n": 120,
+  "D": 73.33,
+  "T": 62.5,
+  "R": 77.5,
+  "Rrev": 54.17,
+  "R0": 87.5,
+  "O": 94.17,
+  "R-D": 4.17,
+  "ci_R-D": [
+   -5.83,
+   14.17
+  ],
+  "R-Rrev": 23.33,
+  "ci_R-Rrev": [
+   12.5,
+   34.17
+  ],
+  "R-R0": -10.0,
+  "ci_R-R0": [
+   -19.17,
+   -0.83
+  ],
+  "R0-D": 14.17,
+  "ci_R0-D": [
+   6.67,
+   22.5
+  ],
+  "R-T": 15.0,
+  "ci_R-T": [
+   5.81,
+   24.17
+  ],
+  "sigma_n": 120,
+  "sigma_R_vs_Rrev": 41.67,
+  "Rrev_same_answer_as_R": 58.33
+ },
+ "modirect/TOMATO": {
+  "n": 120,
+  "D": 29.17,
+  "T": 30.83,
+  "R": 42.5,
+  "Rrev": 23.33,
+  "R0": 25.83,
+  "O": 75.0,
+  "R-D": 13.33,
+  "ci_R-D": [
+   4.17,
+   22.5
+  ],
+  "R-Rrev": 19.17,
+  "ci_R-Rrev": [
+   10.83,
+   27.5
+  ],
+  "R-R0": 16.67,
+  "ci_R-R0": [
+   7.5,
+   25.83
+  ],
+  "R0-D": -3.34,
+  "ci_R0-D": [
+   -9.17,
+   3.33
+  ],
+  "R-T": 11.67,
+  "ci_R-T": [
+   3.33,
+   20.0
+  ],
+  "sigma_n": 54,
+  "sigma_R_vs_Rrev": 18.52,
+  "Rrev_same_answer_as_R": 57.41
+ },
+ "modirect/KTH+TOMATO": {
+  "n": 240,
+  "D": 51.25,
+  "T": 46.67,
+  "R": 60.0,
+  "Rrev": 38.75,
+  "R0": 56.67,
+  "O": 84.58,
+  "R-D": 8.75,
+  "ci_R-D": [
+   1.67,
+   15.42
+  ],
+  "R-Rrev": 21.25,
+  "ci_R-Rrev": [
+   14.58,
+   28.33
+  ],
+  "R-R0": 3.33,
+  "ci_R-R0": [
+   -3.33,
+   10.0
+  ],
+  "R0-D": 5.42,
+  "ci_R0-D": [
+   0.42,
+   10.42
+  ],
+  "R-T": 13.33,
+  "ci_R-T": [
+   7.08,
+   19.58
+  ],
+  "sigma_n": 174,
+  "sigma_R_vs_Rrev": 34.48,
+  "Rrev_same_answer_as_R": 58.05
+ },
+ "mvbench/moving_direction": {
+  "n": 200,
+  "D": 46.5,
+  "T": 52.5,
+  "R": 41.5,
+  "Rrev": 19.0,
+  "R0": 56.5,
+  "O": 74.0,
+  "R-D": -5.0,
+  "ci_R-D": [
+   -15.0,
+   5.0
+  ],
+  "R-Rrev": 22.5,
+  "ci_R-Rrev": [
+   15.0,
+   30.5
+  ],
+  "R-R0": -15.0,
+  "ci_R-R0": [
+   -24.5,
+   -5.5
+  ],
+  "R0-D": 10.0,
+  "ci_R0-D": [
+   2.5,
+   18.5
+  ],
+  "R-T": -11.0,
+  "ci_R-T": [
+   -19.51,
+   -2.0
+  ],
+  "sigma_n": 107,
+  "sigma_R_vs_Rrev": 21.5,
+  "Rrev_same_answer_as_R": 31.78
+ },
+ "verdict": {
+  "H16d_reasoning_composes": true,
+  "H16e_trace_beyond_cot": false,
+  "next": "ST-1a' (learn to write trace + reasoning)",
+  "mvbench_R-D_ci_above_0": false
+ }
+}

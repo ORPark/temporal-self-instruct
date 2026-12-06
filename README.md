@@ -22,9 +22,14 @@ Qwen3.5-2B(GTX 1060 6GB 한 장)로 진행한 연구 저장소다. VT-Contrast �
 2. 표현 수준 대조 학습(VT-Contrast)은 "아는 것"을 늘리지만 "쓰는 것"을 줄인다.
 3. **시간 순서에 의존하는 정답으로 직접 감독하는 TSI만** 시간 사용과 정확도를 함께 올린다. 효과는 "상태 묘사를 시간 위치에 묶는 감독"에서 온다(캡션 없는 대조군은 효과 없음).
 4. TSI 고도화 1차(14단계: 손실, 라벨 정제, 세밀 입도)는 모두 미달이다. 분석해 보니 TSI는 사건 순서에만 듣고, **움직임 질문에서는 순서를 아예 참조하지 않는 것**이 병목이었다.
-5. 15단계(진행 중, seed 1, 2, 3): 움직임 영역 감독(합성 카메라 움직임 M, 자기 판독 위치 상태 S)을 추가한다.
+5. 15단계(3 seed): 합성 카메라 움직임 M은 시간 사용과 정확도를 올리지만(moved hit +7.79*, macro +1.34*) 시간 무관 문항을 흔드는 비용이 있다. 자기 판독 위치 상태 S는 미달이다.
+6. (12-02 ~ 12-06) σ 규칙 누락을 고친 사후 분석(σ v3) 기준으로, TSI는 시간 무관 문항을 흔들지 않는다(LM-only 대비 −0.20, ns).
+   - 추론 시 개입 TAI(NeurIPS 2026)와 2B에서 macro가 같고, 시간 무관 문항의 답 유지는 +11.6 높다. 둘은 쌓인다(+1.05*).
+   - 영상 고르기 방향 V는 이어 붙인 클립 형식을 연습시키면 통과한다(tvr V1 +3.57*).
+   - 9B에서는 TSI 효과가 줄고(macro +1.29*), 보류 벤치마크로 일반화되지 않는다.
+7. 포지션(12-06): 본문은 작은 모델(0.8B, 2B)이고, 0.8B 실험이 진행 중이다. 현재 계획은 [docs/guide/08_status_plan.md](docs/guide/08_status_plan.md)에 있다.
 
-전체 결과는 [docs/guide/06_experiments.md](docs/guide/06_experiments.md)에 있다.
+전체 결과는 [docs/guide/06_experiments.md](docs/guide/06_experiments.md)에 있다. 판정 결과 파일(JSON)은 [reports/](reports/)에 있다.
 
 ## 문서
 
@@ -37,6 +42,7 @@ Qwen3.5-2B(GTX 1060 6GB 한 장)로 진행한 연구 저장소다. VT-Contrast �
 | [05_methods.md](docs/guide/05_methods.md) | 모든 방법의 손실 식, 데이터, 프롬프트, 하이퍼파라미터, 결과 요약 |
 | [06_experiments.md](docs/guide/06_experiments.md) | 모든 실험 결과(단계별 표)와 결론 |
 | [07_reproduce.md](docs/guide/07_reproduce.md) | 설치, 데이터, 특징, 학습·평가·판정 명령, 작업 큐, 새 실험 체크리스트 |
+| [08_status_plan.md](docs/guide/08_status_plan.md) | 현재 포지션, 본문 표 후보, 진행 중 작업, 결정 대기 항목 |
 | [00_plan.md](docs/00_plan.md) | 첫 계획과 가설(결과 전 작성) |
 | [01_log.md](docs/01_log.md) | **시간순 실험 로그**: 모든 사전 등록, 결과, 정정 원문 |
 | [02_related_work.md](docs/02_related_work.md) | 관련 연구 |

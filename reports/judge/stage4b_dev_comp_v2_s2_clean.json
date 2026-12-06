@@ -1,0 +1,29 @@
+{
+ "pairs": {},
+ "dev": {
+  "comp_v2_s2_dev:lm_dev": {
+   "n": 736,
+   "base": 77.85326086956522,
+   "treat": 77.71739130434783,
+   "diff": -0.1358695652173913,
+   "ci": [
+    -2.1739130434782608,
+    1.9021739130434785
+   ],
+   "excluded_train_seeds": "2",
+   "criterion_ge_base_minus1": true
+  },
+  "comp_v2_dev:lm_dev": {
+   "n": 736,
+   "base": 77.85326086956522,
+   "treat": 77.71739130434783,
+   "diff": -0.1358695652173913,
+   "ci": [
+    -1.6304347826086956,
+    1.4945652173913044
+   ],
+   "excluded_train_seeds": "2",
+   "criterion_ge_base_minus1": true
+  }
+ }
+}

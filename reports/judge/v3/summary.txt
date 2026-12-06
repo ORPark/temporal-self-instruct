@@ -1,0 +1,113 @@
+=== tsi_vs_lm [v2]
+macro: pooled +2.86 [+1.74, +4.00]  per seed +2.21 +3.52
+moved_odd_all                n=2408 base  18.1  pooled +7.72 [+6.29, +9.20]  per seed +8.55 +6.89
+moved_motion_family          n=1482 base   8.2  pooled +2.19 [+0.74, +3.71]  per seed +2.90 +1.48
+moved_event_family           n= 926 base  33.8  pooled +16.58 [+13.71, +19.28]  per seed +17.60 +15.55
+sigma_odd_all                n=2408 base  29.7  pooled +8.35 [+6.75, +9.90]  per seed +8.85 +7.85
+even_stay                    n=3170 base  88.2  pooled -3.22 [-4.16, -2.30]  per seed -3.94 -2.49
+=== tsi_vs_lm [v3]
+macro: pooled +2.86 [+1.74, +4.00]  per seed +2.21 +3.52
+moved_odd_all                n=2626 base  19.7  pooled +8.78 [+7.43, +10.15]  per seed +9.67 +7.88
+moved_motion_family          n=1505 base   8.5  pooled +2.23 [+0.76, +3.82]  per seed +2.99 +1.46
+moved_event_family           n=1121 base  34.6  pooled +17.57 [+15.12, +20.29]  per seed +18.64 +16.50
+sigma_odd_all                n=2626 base  30.3  pooled +9.35 [+7.92, +10.81]  per seed +9.98 +8.72
+even_stay                    n=2483 base  94.0  pooled -0.20 [-1.11, +0.64]  per seed -0.85 +0.44
+=== tsi_vs_base [v2]
+macro: pooled +3.70 [+2.44, +4.93]  per seed +3.70
+moved_odd_all                n=2408 base  17.4  pooled +8.72 [+7.14, +10.26]  per seed +8.72
+moved_motion_family          n=1482 base   7.6  pooled +3.85 [+2.23, +5.40]  per seed +3.85
+moved_event_family           n= 926 base  33.2  pooled +16.52 [+13.50, +19.33]  per seed +16.52
+sigma_odd_all                n=2408 base  30.3  pooled +8.22 [+6.35, +9.97]  per seed +8.22
+even_stay                    n=3170 base  88.7  pooled -4.32 [-5.49, -3.15]  per seed -4.32
+=== tsi_vs_base [v3]
+macro: pooled +3.70 [+2.44, +4.93]  per seed +3.70
+moved_odd_all                n=2626 base  19.3  pooled +9.56 [+8.15, +11.04]  per seed +9.56
+moved_motion_family          n=1505 base   7.8  pooled +3.92 [+2.32, +5.65]  per seed +3.92
+moved_event_family           n=1121 base  34.7  pooled +17.13 [+14.63, +19.71]  per seed +17.13
+sigma_odd_all                n=2626 base  31.1  pooled +9.10 [+7.50, +10.78]  per seed +9.10
+even_stay                    n=2483 base  95.0  pooled -1.69 [-2.82, -0.60]  per seed -1.69
+=== tai_vs_base [v2]
+macro: pooled +4.32 [+3.18, +5.51]  per seed +4.32
+moved_odd_all                n=2408 base  17.4  pooled +21.64 [+19.93, +23.38]  per seed +21.64
+moved_motion_family          n=1482 base   7.6  pooled +17.07 [+15.18, +19.10]  per seed +17.07
+moved_event_family           n= 926 base  33.2  pooled +28.94 [+25.81, +31.75]  per seed +28.94
+sigma_odd_all                n=2408 base  30.3  pooled +17.36 [+15.45, +19.35]  per seed +17.36
+even_stay                    n=3170 base  88.7  pooled -15.05 [-16.28, -13.72]  per seed -15.05
+=== tai_vs_base [v3]
+macro: pooled +4.32 [+3.18, +5.51]  per seed +4.32
+moved_odd_all                n=2626 base  19.3  pooled +21.86 [+20.18, +23.50]  per seed +21.86
+moved_motion_family          n=1505 base   7.8  pooled +16.94 [+14.95, +19.00]  per seed +16.94
+moved_event_family           n=1121 base  34.7  pooled +28.46 [+25.87, +31.22]  per seed +28.46
+sigma_odd_all                n=2626 base  31.1  pooled +17.94 [+16.03, +19.80]  per seed +17.94
+even_stay                    n=2483 base  95.0  pooled -13.25 [-14.70, -11.84]  per seed -13.25
+=== tsi_vs_tai [v2]
+macro: pooled -0.62 [-1.76, +0.52]  per seed -0.62
+moved_odd_all                n=2408 base  39.0  pooled -12.92 [-14.70, -11.21]  per seed -12.92
+moved_motion_family          n=1482 base  24.6  pooled -13.23 [-15.32, -11.13]  per seed -13.23
+moved_event_family           n= 926 base  62.1  pooled -12.42 [-15.44, -9.50]  per seed -12.42
+sigma_odd_all                n=2408 base  47.7  pooled -9.14 [-11.17, -7.18]  per seed -9.14
+even_stay                    n=3170 base  73.7  pooled +10.73 [+9.12, +12.18]  per seed +10.73
+=== tsi_vs_tai [v3]
+macro: pooled -0.62 [-1.76, +0.52]  per seed -0.62
+moved_odd_all                n=2626 base  41.1  pooled -12.30 [-13.94, -10.66]  per seed -12.30
+moved_motion_family          n=1505 base  24.7  pooled -13.02 [-15.28, -10.83]  per seed -13.02
+moved_event_family           n=1121 base  63.2  pooled -11.33 [-14.09, -8.65]  per seed -11.33
+sigma_odd_all                n=2626 base  49.0  pooled -8.83 [-10.78, -6.85]  per seed -8.83
+even_stay                    n=2483 base  81.8  pooled +11.56 [+9.91, +13.13]  per seed +11.56
+=== tsitai_vs_tsi [v2]
+macro: pooled +1.05 [+0.49, +1.65]  per seed +1.05
+moved_odd_all                n=2408 base  26.1  pooled +13.12 [+11.71, +14.62]  per seed +13.12
+moved_motion_family          n=1482 base  11.4  pooled +11.13 [+9.51, +12.82]  per seed +11.13
+moved_event_family           n= 926 base  49.7  pooled +16.31 [+13.93, +18.90]  per seed +16.31
+sigma_odd_all                n=2408 base  38.5  pooled +12.17 [+10.71, +13.70]  per seed +12.17
+even_stay                    n=3170 base  84.4  pooled -6.31 [-7.19, -5.39]  per seed -6.31
+=== tsitai_vs_tsi [v3]
+macro: pooled +1.05 [+0.49, +1.65]  per seed +1.05
+moved_odd_all                n=2626 base  28.8  pooled +13.02 [+11.73, +14.36]  per seed +13.02
+moved_motion_family          n=1505 base  11.7  pooled +11.03 [+9.43, +12.76]  per seed +11.03
+moved_event_family           n=1121 base  51.8  pooled +15.70 [+13.56, +17.93]  per seed +15.70
+sigma_odd_all                n=2626 base  40.2  pooled +12.15 [+10.74, +13.52]  per seed +12.15
+even_stay                    n=2483 base  93.4  pooled -6.16 [-7.21, -5.24]  per seed -6.16
+=== m_vs_tsi [v2]
+macro: pooled +1.34 [+0.65, +2.06]  per seed +1.19 +1.52 +1.31
+moved_odd_all                n=2408 base  25.5  pooled +7.79 [+6.80, +8.87]  per seed +7.64 +7.72 +8.01
+moved_motion_family          n=1482 base  10.3  pooled +9.38 [+8.07, +10.89]  per seed +9.51 +9.78 +8.84
+moved_event_family           n= 926 base  49.9  pooled +5.26 [+3.78, +6.66]  per seed +4.64 +4.43 +6.70
+sigma_odd_all                n=2408 base  37.7  pooled +6.30 [+5.14, +7.49]  per seed +5.52 +5.56 +7.81
+even_stay                    n=3170 base  85.2  pooled -3.05 [-3.66, -2.41]  per seed -3.12 -3.12 -2.90
+=== m_vs_tsi [v3]
+macro: pooled +1.34 [+0.65, +2.06]  per seed +1.19 +1.52 +1.31
+moved_odd_all                n=2626 base  28.2  pooled +7.53 [+6.56, +8.54]  per seed +7.50 +7.50 +7.58
+moved_motion_family          n=1505 base  10.6  pooled +9.24 [+7.77, +10.63]  per seed +9.37 +9.63 +8.70
+moved_event_family           n=1121 base  51.9  pooled +5.23 [+3.93, +6.54]  per seed +5.00 +4.64 +6.07
+sigma_odd_all                n=2626 base  39.4  pooled +6.16 [+5.01, +7.29]  per seed +5.52 +5.52 +7.43
+even_stay                    n=2483 base  93.9  pooled -2.85 [-3.53, -2.19]  per seed -2.90 -2.94 -2.70
+=== h19c [v2]
+macro: pooled +0.14 [-0.40, +0.67]  per seed +0.41 -0.55 +0.57
+moved_odd_all                n=2408 base  25.5  pooled +1.77 [+1.04, +2.52]  per seed +1.29 +1.20 +2.82
+moved_motion_family          n=1482 base  10.3  pooled +1.73 [+0.90, +2.59]  per seed +1.01 +2.09 +2.09
+moved_event_family           n= 926 base  49.9  pooled +1.84 [+0.54, +3.10]  per seed +1.73 -0.22 +4.00
+sigma_odd_all                n=2408 base  37.7  pooled +2.13 [+1.32, +2.96]  per seed +2.20 -0.62 +4.82
+even_stay                    n=3170 base  85.2  pooled -0.55 [-1.06, +0.03]  per seed -0.41 +0.22 -1.45
+=== h19c [v3]
+macro: pooled +0.14 [-0.40, +0.67]  per seed +0.41 -0.55 +0.57
+moved_odd_all                n=2626 base  28.2  pooled +1.59 [+0.90, +2.27]  per seed +1.07 +1.07 +2.63
+moved_motion_family          n=1505 base  10.6  pooled +1.75 [+0.86, +2.66]  per seed +1.00 +2.13 +2.13
+moved_event_family           n=1121 base  51.9  pooled +1.37 [+0.18, +2.53]  per seed +1.16 -0.36 +3.30
+sigma_odd_all                n=2626 base  39.4  pooled +1.93 [+1.16, +2.72]  per seed +1.90 -0.61 +4.49
+even_stay                    n=2483 base  93.9  pooled -0.48 [-1.09, +0.11]  per seed -0.64 +0.12 -0.93
+=== tsinv_vs_tsi [v2]
+macro: pooled -0.17 [-0.72, +0.42]  per seed -0.17
+moved_odd_all                n=2408 base  26.1  pooled +0.25 [-0.79, +1.33]  per seed +0.25
+moved_motion_family          n=1482 base  11.4  pooled +0.47 [-0.81, +1.89]  per seed +0.47
+moved_event_family           n= 926 base  49.7  pooled -0.11 [-1.94, +1.94]  per seed -0.11
+sigma_odd_all                n=2408 base  38.5  pooled +0.04 [-1.08, +1.20]  per seed +0.04
+even_stay                    n=3170 base  84.4  pooled +0.47 [-0.32, +1.23]  per seed +0.47
+=== tsinv_vs_tsi [v3]
+macro: pooled -0.17 [-0.72, +0.42]  per seed -0.17
+moved_odd_all                n=2626 base  28.8  pooled -0.19 [-1.26, +0.84]  per seed -0.19
+moved_motion_family          n=1505 base  11.7  pooled +0.47 [-0.80, +1.86]  per seed +0.47
+moved_event_family           n=1121 base  51.8  pooled -1.07 [-2.85, +0.62]  per seed -1.07
+sigma_odd_all                n=2626 base  40.2  pooled -0.42 [-1.49, +0.65]  per seed -0.42
+even_stay                    n=2483 base  93.4  pooled -0.08 [-0.93, +0.77]  per seed -0.08
+V3_DONE
