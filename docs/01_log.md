@@ -2871,3 +2871,54 @@ Vinoground Text 1,000문항, deb = 보기 순서를 바꾼 두 번의 log-softma
 | Vinoground Text 애매한 구간 | 86% | 66 / 71 / 75% |
 
   - TSI는 학습한 문구에서만 글자 편향을 없앤다. TSI의 객관식 문구는 하나뿐이다.
+
+## 27단계 사전 등록: TSI-W, 객관식 질문 문구를 늘린 TSI (2026-12-07 15:00, 결과 전)
+
+**동기**: 26단계 관문 96.5(배울 문항이 안 남음)에 따른 문항 재설계다(사용자 승인 "ㄱㄱ"). H26b 사후 확인에서 TSI는 학습한 객관식 문구에서만 글자 편향을 없앴고, 다른 문구와 Vinoground에는 편향이 남았다. 문구를 하나만 배웠기 때문이라면, 여러 문구로 배우면 편향이 문구와 관계없이 줄어야 한다.
+- 이 동기는 Vinoground 결과를 보고 나왔다. 그래서 통과하면 보류 벤치마크(MotionBench, TVBench)에서도 확인한다.
+
+**방법**: run `tsw_s{1,2,3}`. 대조 tsn_s{k}와 다른 것은 TSI 2지선다 질문의 첫 줄뿐이다(`--tsi_wordings 1`).
+- L = L_LM + 1.0 · CE(정답 1토큰 + `<|im_end|>` + 줄바꿈). 시스템 프롬프트 없음. Qwen3.5-2B, 8프레임(4 slot), LoRA r16(LLM만), lr 1e-4, 150 step × accum 8, `--exclude_dev 1`
+- 데이터: 같은 반쪽 동작 캡션(Jaccard < 0.6, 617영상). 문항의 50%는 yes/no(그대로), 50%는 2지선다다.
+- 문구는 별도 rng 흐름(seed + 808)에서 뽑는다. 따라서 LM 행, 보조 문항 수(437/478/450), 캡션 쌍, yes/no 문항, 정답 위치는 tsn_s{k}와 같다.
+- 2지선다 프롬프트: `{문구}\nA. {x, then y}\nB. {y, then x}\nAnswer with the option's letter from the given choices directly.`
+- 문구 20개(`src/vtc/tsi_wordings.py`, 학습 전에 고정, 균등 추첨). 첫 번째가 기존 문구다.
+  1. `Which option describes the order of events in this video?`
+  2. `Which option matches what happens in this video?`
+  3. `Which option gets the timing of this video right?`
+  4. `Which of these two sentences is true of this video?`
+  5. `Which statement about this video is correct?`
+  6. `Which sequence of events does this video show?`
+  7. `How do the events in this video unfold?`
+  8. `Which option is the right summary of this video?`
+  9. `Watch the video and pick the correct option.`
+  10. `Choose the option that agrees with the video.`
+  11. `One option has the events in the wrong order. Which option is correct?`
+  12. `What is shown first, and what is shown next?`
+  13. `Which timeline fits this video?`
+  14. `Select the sentence that fits this video.`
+  15. `Which of the following is an accurate account of this video?`
+  16. `Which option keeps the events as they happen?`
+  17. `Which option tells the story of this video correctly?`
+  18. `From beginning to end, what does this video show?`
+  19. `Based on the video, which option is right?`
+  20. `Pick the option that a person who watched this video would agree with.`
+- 벤치마크 문구는 쓰지 않는다. `scripts/check_wordings.py`로 평가 벤치마크(TempCompass, Vinoground, TOMATO, MotionBench, TVBench, NExT-QA dev)의 모든 질문 줄과 단어 Jaccard < 0.6임을 확인했다. 이 확인에서 TempCompass와 겹친 문구 2개를 학습 전에 바꿨다.
+
+**판정**
+- **H27 (주)**: `judge_seeds.py --pair tsw_sK:tsn_sK`, 15단계 기준 그대로(사용 또는 성능: 합산 CI 하한 > 0, 세 seed 모두 > 0. 안전: 짝수 유지 ≥ −3, dev ≥ −1, 사용 통과는 macro ≥ −0.5도 필요). 경계 규칙도 같다.
+- **H27b (기제)**: Vinoground Text에서 B 선택 비율이 tsn보다 낮다. 합산 CI 상한 < 0, 세 seed 모두 < 0(`scripts/judge_wording.py`).
+- **H27c (해석용, 합격 조건 아님)**: deb 문항 정답률 tsw − tsn의 CI 하한 > 0이면 순서 능력도 오른 것이고, 아니면 편향만 준 것으로 적는다.
+- 기술용: 학습하지 않은 문구 change_mc의 애매한 쌍 B 비율(tsn 24~28%, 정답 50%)과 정답률(`tsdq.py gate`).
+
+**다음 행동**
+- H27 통과: 보류 벤치마크를 돌리고, 2B full과 0.8B TSI+M을 이 TSI로 다시 짠다.
+- H27 미달: full과 0.8B TSI+M은 기존 TSI로 돈다. H27b만 통과하면 "편향은 줄지만 성능은 그대로"로 적는다.
+
+**결과 전 예측**
+- macro +0.3~+1.3, H27 통과 약 45~50%. Vinoground Text 쌍 점수 +2~+4.
+- B 선택 비율 66.6% → 55~62%, H27b 통과 약 75%.
+- H27c의 순서 능력 상승 약 15%. change_mc B 비율 35~45%.
+
+**점검**: 0.8B CPU 1 step 실행 확인. 기본값(`--tsi_wordings 0`)에서는 이전 단계와 질문과 rng가 같다.
+**시간**: seed당 학습 65분 + 평가 97분 + dev 8분, 여기에 보기 순서 평가 12분 × 3, gate 25분 × 3. 합계 약 10시간.

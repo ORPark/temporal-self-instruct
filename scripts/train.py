@@ -16,6 +16,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 from vtc.core import VTModel, load_feats, Capture, last_slot_positions, MODEL_TAG, DTYPE
 from vtc.motion_qa import motion_qa, valid_label
 from vtc import state_trace_fmt as SF
+from vtc.tsi_wordings import STEMS, DEFAULT as DEFAULT_STEM
 
 TEMPORAL_KW = ("before", "after", "first", "then", "end of", "beginning", "start", "begin", "finally", "last",
                "while", "when", "during", "next", "later", "earlier", "previous", "afterwards", "until", "once")
@@ -295,6 +296,8 @@ def main():
     ap.add_argument("--tsi_pref_lam", type=float, default=0.0,
                     help="stage 14 P: DPO, true-order description preferred over the swapped one, reference = frozen base (no rng draws)")
     ap.add_argument("--tsi_pref_beta", type=float, default=0.1)
+    ap.add_argument("--tsi_wordings", type=int, default=0,
+                    help="stage 27 TSI-W: 1 = draw the two-option order question's wording from vtc.tsi_wordings.STEMS (own rng stream)")
     ap.add_argument("--tsi_unit", default="half", choices=["half", "slot"],
                     help="stage 14 F: 'slot' = order QA over grounded pairs of per-slot captions (tsi_path from refine_tsi.py "
                          "--unit slot, tau = --tsi_ground_min); one extra rng.random() per aux sample picks the pair")
@@ -395,6 +398,7 @@ def main():
         print(f"camera-motion videos: {len(cam)}", flush=True)
     v_rng = random.Random(a.seed + 505)               # stage 18 TSI-V stream
     inv_rng = random.Random(a.seed + 707)             # stage 21 TSI-inv stream
+    w_rng = random.Random(a.seed + 808)               # stage 27 TSI-W stream (question wording only)
     assert a.v_lam == 0 or (a.tsi_lam > 0 and a.tsi_unit == "half"), "TSI-V needs the half-caption TSI pool"
     assert a.inv_lam == 0 or (a.tsi_lam > 0 and a.tsi_unit == "half"), "TSI-inv needs the half-caption TSI pool"
     obj_rng, obj = random.Random(a.seed + 404), {}   # stage 15 arm O stream
@@ -595,7 +599,8 @@ def main():
                     oa, ob = (f"{early}, then {lo(late)}", f"{late}, then {lo(early)}")
                     if not first_is_true:
                         oa, ob = ob, oa
-                    tq = ("Which option describes the order of events in this video?" + chr(10) + f"A. {oa}" + chr(10) + f"B. {ob}"
+                    stem = w_rng.choice(STEMS) if a.tsi_wordings else DEFAULT_STEM
+                    tq = (stem + chr(10) + f"A. {oa}" + chr(10) + f"B. {ob}"
                           + chr(10) + "Answer with the option's letter from the given choices directly.")
                     tans = "A" if first_is_true else "B"
                 bt = m.build(enc, tq, order=order, answer=tans)
