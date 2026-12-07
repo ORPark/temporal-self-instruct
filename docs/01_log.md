@@ -2770,3 +2770,57 @@ TSI − base:
 - base 평가 53분, dev 5분, 학습 150 step 약 28분(lm_s1 기준)
 - run 하나(학습+평가+dev) 약 1.5시간, 9개 run 약 13–14시간. knowing·TAI·보류까지 포함한 23단계 전체는 약 22–24시간으로 고친다(사전 추정 25–30시간). 끝나는 시각은 12-08 05–07시쯤이다.
 - 0.8B base: TempCompass MC 58.04, Y/N 61.76, CM 70.33, TOMATO 26.42, Vinoground T 27.6, V 22.2, G 7.2, NExT-QA dev 66.17. 2B base보다 TempCompass MC −9.4, Vino-T −8.8이고, Vino-V·G와 TOMATO는 같은 수준이다(둘 다 chance 근처).
+
+## 26단계 사전 등록 (1부): TSD로 고른 TSI 문항, 학습 전 확인 (2026-12-07 11:00, 결과 전)
+
+**동기** (사용자 요청: TSD를 TSI 학습 품질을 높이는 데 쓸 수 있는지 구체적으로 확인)
+- TSD(H13)는 추론 때 붙이면 점수가 오른다. 저장된 base TSD 점수를 더한 사후 계산(8프레임, β = 1):
+
+| 모델 | 그대로 | + TSD | 차이 [95% CI] |
+|---|---|---|---|
+| base | 44.27 | 48.48 | +4.21 [+3.46, +5.01] |
+| tsn_s1–3 | 48.07 | 50.48 | +2.41 [+1.82, +3.00] |
+| tvr_s1–3 | 49.93 | 52.54 | +2.61 [+1.92, +3.31] |
+
+  - 이득의 90% 이상이 Vinoground Text·Group이다. 추론 때 여러 forward와 문장 파싱이 필요해서 방법으로 쓰지 않고, 학습 문항을 고르는 데 쓴다.
+- 사후 관찰(모두 저장된 결과, 벤치마크를 이미 본 분석이다):
+  - TSD 점수 크기 4분위별 TSD 정답률은 Vinoground 54.4 / 72.7 / 88.1 / 96.9, TempCompass 57.1 / 66.1 / 94.5 / 99.5다. 점수 크기를 품질 지표로 쓸 수 있다.
+  - TSI Jaccard 풀 617쌍 중 164쌍(27%)은 14단계 grounding min(g1, g2) ≤ 0.1이다(대부분 같은 사건의 다른 표현).
+  - 나머지는 이미 풀린다. 14단계 probe(tsi_norev, 학습에 안 뽑힌 영상)에서 min g > 0.1인 쌍의 yes/no 정답률은 97~100%다. 나쁜 쌍만 빼는 R이 macro +0.52에 그친 것과 맞는다.
+  - TempCompass attribute_change(TSD 대상 94문항)는 TSD 약 96, TSI 약 85다. TSI에는 상태 변화 문항이 없다.
+- 가설: 학습 문항을 "답은 분명하지만(TSD가 확신) 지금 TSI가 아직 틀리는" 쪽으로 넓히면 TSI가 더 배운다. 같은 캡션에 TSD 점수만 붙이는 것(KL 증류)은 R과 거의 같은 실험이라 하지 않는다.
+
+**1부에서 하는 것 (학습 없음)**: `scripts/gen_half_captions.py --kind state`, `scripts/tsdq.py`
+1. 사건 문장: 기존 동작 캡션(half_captions.jsonl)에 상태 캡션을 더한다.
+   - base 2B, 앞·뒤 절반 따로, 시스템 프롬프트 없음, thinking 끔, greedy, 최대 32토큰(동작 캡션은 24토큰. 상태 묘사가 더 길어서 늘렸다)
+   - 프롬프트: `Describe how the main object or person looks in this video in one short sentence.`
+2. TSD 점수(고정 base): 문장 E마다 각 절반에 `Does this video show the following: {E}? Answer yes or no.`
+   - z(E|H) = log p(yes) − log p(no), s = [z(c1|H1) − z(c1|H2)] + [z(c2|H2) − z(c2|H1)]
+3. 문턱 τ: 벤치마크를 보지 않고 정한다. 같은 절반 안의 두 slot 캡션(slot 0·1, slot 2·3, Jaccard < 0.6)은 절반 단위 순서가 없으므로 s가 양수일 이유가 없다. **τ = 이 null 쌍 |s|의 90퍼센타일**이다.
+   - 통과 = Jaccard < 0.6이고 s > τ. 통과 쌍이 하나라도 있는 영상이 300개 미만이면 80퍼센타일로 낮추고 기록한다.
+4. 관문: base, tsn_s1–3이 전체 영상(4 slot)을 한 번 보고 푼다. 문항마다 두 배치를 모두 물어 yes·글자 편향이 정답률을 깎게 한다.
+   - 기존 형식: `before_yn`, `then_mc`(TSI 학습 프롬프트 그대로)
+   - 새 형식 `after_yn`: `Does "{x}" happen after "{y}" in this video?\nAnswer yes or no.`
+   - 새 형식 `change_mc`: `How does this video change?\nA. From "{c1}" to "{c2}"\nB. From "{c2}" to "{c1}"\nAnswer with the option's letter from the given choices directly.`
+
+**관문 판정**: 새 칸(동작 × {after_yn, change_mc}, 상태 × 4형식)의 통과 쌍 문항 정답률, tsn_s1–3 평균.
+- 90% 미만이면 배울 것이 남았다고 보고 2부(학습)로 간다. 90% 이상이면 학습하지 않고 문항을 다시 설계한다.
+
+**2부(학습)의 틀**: 세부(문항 추첨, 어려운 문항 가중, 예산 맞춤)는 관문 결과 뒤, 학습 전에 따로 적는다.
+- run `tsdq_s{1,2,3}`. tsn_s{k}와 같은 레시피(L = L_LM + 1.0 · CE, LoRA r16, lr 1e-4, 150 step × 8)에서 보조 문항만 바꾸고 보조 문항 수를 맞춘다.
+- 판정은 `judge_seeds.py --pair tsdq_sK:tsn_sK`, 15단계 기준(사용 또는 성능, 안전 조건)과 경계 규칙이다.
+- 통과하면 TSD로 거르지 않은 대조군(같은 문장·형식)을 돌려 TSD의 몫과 질문 다양화의 몫을 나눈다.
+
+**H26b: TSI의 Vinoground Text 이득은 보기 편향 교정만이 아니다** (`scripts/deb_vino.py`)
+- 동기: base는 Vinoground Text에서 B를 82%, TSI는 62~70% 고른다(정답 B 48%). TSD 대상 910문항에서 LM-only(lm)도 보기 순서 편향을 없애면 61.4 → 68.1로, 보정 전 TSI 69.8에 가깝다.
+- 측정: 1,000문항 전부. deb 점수 = log-softmax(원래 보기 순서) + log-softmax(뒤집은 보기 순서). TSI = tsn_s1–3 평균, LM-only = lm·lm_s2 평균(seed는 1234, 2로 서로 다르다).
+- 판정: deb 뒤 문항 정답률 TSI − LM-only의 CI 하한 > 0(쌍 클러스터 부트스트랩 2,000). 쌍 점수도 함께 보고한다.
+
+**결과 전 예측**
+- τ 2~4, 통과 영상: 동작 250~400, 상태 200~350.
+- 관문 값 75~88(통과 확률, 즉 학습으로 갈 확률 약 75%). after_yn이 가장 낮고 70 안팎, change_mc와 then_mc는 85~95.
+- H26b: 문항 정답률 +4~+8, 통과 확률 약 80%.
+
+### 큐 순서 변경 (사용자 승인, 2026-12-07)
+- 26단계 1부와 H26b를 큐 맨 앞에 넣었다.
+- 2B full_s1–3(25단계)과 0.8B cam_s1–3(23b)은 큐 맨 뒤로 옮겼다. 새 TSI가 통과하면 이 둘은 새 TSI로 다시 짜고, 아니면 그대로 돌린다. 나머지(0.8B 비교군, TEMPLE, lmx) 순서는 그대로다. 백업은 `jobs/queue.bak_1207_s26`이다.
