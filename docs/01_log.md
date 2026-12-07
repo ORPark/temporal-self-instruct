@@ -2990,7 +2990,7 @@ Vinoground Text 1,000문항, deb = 보기 순서를 바꾼 두 번의 log-softma
 
 실행하게 되면 판정 기준과 예측을 결과 전에 따로 적는다.
 
-## 27단계 결과: TSI-W (2026-12-08 02:10)
+## 27단계 결과: TSI-W (2026-12-08 02:05)
 
 실행: tsw_s1–3 모두 rc=0(12-07 15:38 – 12-08 02:01). `outputs/judge/stage27_{tsw,wording,gate}.json`.
 
