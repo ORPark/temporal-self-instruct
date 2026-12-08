@@ -143,7 +143,7 @@ Answer with the option's letter from the given choices directly.
 쌍 하나의 Text score는 pos 영상과 neg 영상 **둘 다** 맞혀야 1이다.
 
 ### Video score (캡션 하나 → 영상 둘 중 고르기)
-원 벤치마크는 영상 두 개를 따로 보여 준다. 우리 프로토콜은 한 번에 영상 하나만 넣으므로 두 영상을 **2초 검은 화면으로 이어 붙인 영상**(`vinoground_concat`)을 만들고 앞 구간과 뒤 구간 중 고르게 한다.
+원 벤치마크와 같이 두 영상을 **2초 검은 화면으로 이어 붙인 영상**(`vinoground_concat`)을 만들고 앞 구간과 뒤 구간 중 고르게 한다. 다만 원 논문은 두 영상에서 같은 수의 프레임과 검은 프레임 1장 이상을 뽑고, 우리는 8프레임을 균등하게 뽑는다. 그래서 한 구간에 3–4프레임이 들어가고 검은 프레임은 약 60%의 문항에만 들어간다. 항상 앞 구간만 골라도 Video score는 22.0(110/500쌍)이다.
 ```
 [v241_pos: 이어 붙인 영상 241(pos 다음 neg), 정답 A]
 Which video segment matches this caption? Note: The video contains two segments separated by a 2-second black frame. Caption: a man shoves plaster onto his shovel before he fills a gap on the wall with some of it
