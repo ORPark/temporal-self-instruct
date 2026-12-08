@@ -82,6 +82,19 @@ def assemble(enc, enc_r, variant):
     return feats, enc["ts"][:len(variant)] if len(variant) == T else None, (len(variant), enc["grid"][1], enc["grid"][2])
 
 
+BW_FLIP = {"yes": "no", "no": "yes", "A": "B", "B": "A"}     # TSI and M answers under video reversal
+BW_EVEN = re.compile(r"^(where|how many|what colou?r)\b|\b(colou?r|wearing|relationship|related)\b")
+BW_TIME = re.compile(r"\b(why|before|after|when|while|then|first|last|next|start|end|beginning|finally|middle|initially|begin|as|during|once|until|"
+                     r"happen|did|do|does|doing|react|respond|move|moving|turn|go|going|throughout)\b")
+
+
+def bw_time_even(q):
+    """Stage 31: NExT-QA questions whose answer cannot depend on the playing direction (place, count, colour, clothes,
+    relationship, with no verb of change or time word). Fixed before training."""
+    s = q.split("\n")[0].strip().lower()
+    return bool(BW_EVEN.search(s)) and not BW_TIME.search(s)
+
+
 def load_nextqa(seed):
     base = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "data", "raw", "llava_video", "0_30_s_nextqa")
     have = {os.path.splitext(os.path.basename(p))[0] for p in
@@ -309,6 +322,7 @@ def main():
     ap.add_argument("--cam_lam", type=float, default=0.0, help="stage 15 M: synthetic camera-motion QA weight (own rng stream)")
     ap.add_argument("--cam_frac", type=float, default=0.4)
     ap.add_argument("--cam_meta", default="outputs/tsi/cam_motion.jsonl")
+    ap.add_argument("--bw", choices=("none", "max", "mean"), default="none", help="stage 31 both-ways loss: forward and slot-reversed video, the answer transformed with it; max = the worse one, mean = their average")
     ap.add_argument("--aux_tok1", type=int, default=0, help="stage 30: TSI and M loss on the answer token only (default: answer, <|im_end|>, newline averaged)")
     ap.add_argument("--cam_inv_lam", type=float, default=0.0, help="stage 25 M-inv: time-even camera-family QA weight (own rng stream)")
     ap.add_argument("--cam_inv_frac", type=float, default=0.4)
@@ -472,12 +486,46 @@ def main():
         out = lm(input_ids=inp, attention_mask=att, use_cache=False, **kw)
         return out.last_hidden_state
 
+    def bw_ce(enc_, q_, order_, ans_, tok1):
+        bb = m.build(enc_, q_, order=order_, answer=ans_); pp = bb["prompt_len"]
+        ii = bb["input_ids"][: pp + a.max_answer_tokens]; e = pp + 1 if tok1 else len(ii)
+        hh = fwd([ii], [bb["feats"]], [list(bb["grid"])])
+        return F.cross_entropy((hh[0, pp - 1:e - 1] @ W.T).float(), torch.tensor(ii[pp:e], device=dev))
+
+    def bw_worse(cand, tok1):
+        """CE of both (enc, question, order, answer) candidates without gradient or dropout; index of the worse one."""
+        pm.eval()
+        with torch.no_grad():
+            v = [bw_ce(*c, tok1).item() for c in cand]
+        pm.train()
+        return v, int(v[1] > v[0])
+
+    def bw_aux(enc_, q_, ans_, lam_, key, rec_):
+        """Stage 31 TSI / M question: max_g or mean_g over g in {forward, reversed} of CE(g.answer | g.video)."""
+        T_ = enc_["grid"][0]; fo_ = list(range(T_))
+        cand = [(enc_, q_, fo_, ans_), (enc_, q_, fo_[::-1], BW_FLIP[ans_])]
+        if a.bw == "max":
+            v, g = bw_worse(cand, a.aux_tok1)
+            l_ = bw_ce(*cand[g], a.aux_tok1)
+            scaler.scale(lam_ * l_ / a.accum).backward()
+            rec_.update({key: l_.item(), key + "_f": v[0], key + "_r": v[1], key + "_g": float(g)})
+        else:
+            v = []
+            for c in cand:
+                l_ = bw_ce(*c, a.aux_tok1)
+                scaler.scale(0.5 * lam_ * l_ / a.accum).backward(); v.append(l_.item())
+            rec_.update({key: sum(v) / 2, key + "_f": v[0], key + "_r": v[1]})
+
     for step in range(a.steps):
         for micro in range(a.accum):
             vid, q, ans = rows[it % len(rows)]; it += 1
             enc = load_feats(MODEL_TAG, "nextqa", vid, 8)
             T, H, Wd = enc["grid"]; n = H * Wd // 4
-            b = m.build(enc, q, answer=ans)
+            bw_even = a.bw != "none" and bw_time_even(q)
+            bw_g, bw_tsi = 0, None
+            if bw_even and a.bw == "max":
+                bw_v, bw_g = bw_worse([(enc, q, list(range(T)), ans), (enc, q, list(range(T))[::-1], ans)], 0)
+            b = m.build(enc, q, order=(list(range(T))[::-1] if bw_g else None), answer=ans)
             ids = b["input_ids"][: b["prompt_len"] + a.max_answer_tokens]
             pl = b["prompt_len"]
             use_con = a.lam > 0
@@ -491,6 +539,10 @@ def main():
             lm_loss = F.cross_entropy(logits, tgt)
             loss = lm_loss
             rec = {"lm": lm_loss.item()}
+            if bw_even:
+                rec.update({"even": lm_loss.item(), **({"even_g": float(bw_g), "even_f": bw_v[0], "even_r": bw_v[1]} if a.bw == "max" else {})})
+                if a.bw == "mean":
+                    loss = 0.5 * loss
             need_rev = a.neg_mode.startswith("frame") or a.aot_lam > 0
             enc_r = load_feats(MODEL_TAG, "nextqa_rev", vid, 8) if need_rev else None
             if use_con:
@@ -604,13 +656,17 @@ def main():
                     tq = (stem + chr(10) + f"A. {oa}" + chr(10) + f"B. {ob}"
                           + chr(10) + "Answer with the option's letter from the given choices directly.")
                     tans = "A" if first_is_true else "B"
-                bt = m.build(enc, tq, order=order, answer=tans)
-                ids_t = bt["input_ids"]; plt = bt["prompt_len"]
-                ht = fwd([ids_t], [bt["feats"]], [list(bt["grid"])])
-                et = plt + 1 if a.aux_tok1 else len(ids_t)     # stage 30: answer token only
-                tl = F.cross_entropy((ht[0, plt - 1:et - 1] @ W.T).float(), torch.tensor(ids_t[plt:et], device=dev))
-                loss = loss + a.tsi_lam * tl
-                rec.update(tsi=tl.item())
+                if a.bw != "none":
+                    assert not rev, "both-ways loss needs --tsi_rev_prob 0"
+                    bw_tsi = (tq, tans)
+                else:
+                    bt = m.build(enc, tq, order=order, answer=tans)
+                    ids_t = bt["input_ids"]; plt = bt["prompt_len"]
+                    ht = fwd([ids_t], [bt["feats"]], [list(bt["grid"])])
+                    et = plt + 1 if a.aux_tok1 else len(ids_t)     # stage 30: answer token only
+                    tl = F.cross_entropy((ht[0, plt - 1:et - 1] @ W.T).float(), torch.tensor(ids_t[plt:et], device=dev))
+                    loss = loss + a.tsi_lam * tl
+                    rec.update(tsi=tl.item())
             if a.swap_lam > 0 and rng.random() < a.swap_frac:
                 # Caption-free control (jigsaw-style): are the two halves in their original order?
                 swapped = rng.random() < 0.5
@@ -640,6 +696,11 @@ def main():
                 loss = loss + a.aot_lam * aot
                 rec.update(aot=aot.item())
             scaler.scale(loss / a.accum).backward()
+            if bw_tsi is not None:
+                bw_aux(enc, bw_tsi[0], bw_tsi[1], a.tsi_lam, "tsi", rec)
+            if bw_even and a.bw == "mean":
+                el_ = bw_ce(enc, q, list(range(T))[::-1], ans, 0)
+                scaler.scale(0.5 * el_ / a.accum).backward(); rec.update(even_r=el_.item())
             if use_con and gc_job is not None:
                 # GradCache second pass: re-forward the views with graph, chunk by chunk, and inject the
                 # cached gradient d(loss)/d(rep). Exactly equals backprop through all views jointly.
@@ -691,13 +752,16 @@ def main():
                 vs = cam[vid]; var = vs[min(int(r_var * len(vs)), len(vs) - 1)]
                 cq, cans = cam_qa(var, r_fmt, r_side)
                 enc_c = load_feats(MODEL_TAG, "nextqa_cam", f"{vid}__{var}", 8)
-                bc = m.build(enc_c, cq, order=list(range(enc_c["grid"][0])), answer=cans)
-                ids_c = bc["input_ids"]; plc = bc["prompt_len"]
-                hc = fwd([ids_c], [bc["feats"]], [list(bc["grid"])])
-                ec = plc + 1 if a.aux_tok1 else len(ids_c)
-                cl = F.cross_entropy((hc[0, plc - 1:ec - 1] @ W.T).float(), torch.tensor(ids_c[plc:ec], device=dev))
-                scaler.scale(a.cam_lam * cl / a.accum).backward()
-                rec.update(cam=cl.item())
+                if a.bw != "none":
+                    bw_aux(enc_c, cq, cans, a.cam_lam, "cam", rec)
+                else:
+                    bc = m.build(enc_c, cq, order=list(range(enc_c["grid"][0])), answer=cans)
+                    ids_c = bc["input_ids"]; plc = bc["prompt_len"]
+                    hc = fwd([ids_c], [bc["feats"]], [list(bc["grid"])])
+                    ec = plc + 1 if a.aux_tok1 else len(ids_c)
+                    cl = F.cross_entropy((hc[0, plc - 1:ec - 1] @ W.T).float(), torch.tensor(ids_c[plc:ec], device=dev))
+                    scaler.scale(a.cam_lam * cl / a.accum).backward()
+                    rec.update(cam=cl.item())
             if a.cam_inv_lam > 0 and vid in cam and cinv_rng.random() < a.cam_inv_frac:
                 # Stage 25 M-inv: own stream (gate, then 4 draws); same synthetic clips as M, family question
                 # whose answer is shared by both directions (time-even). Separate backward like M.
