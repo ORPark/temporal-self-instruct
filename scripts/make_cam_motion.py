@@ -69,8 +69,14 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--meta", default="outputs/tsi/cam_motion.jsonl")
+    ap.add_argument("--pool", choices=("train", "dev"), default="train", help="dev = nextqa_dev videos (stage 30 validation, never trained on)")
     a = ap.parse_args()
     vids = pool_videos()
+    if a.pool == "dev":
+        from vtc import benchmarks as BM
+        dev = sorted({it["vid"] for it in BM.nextqa_dev()})
+        assert not set(dev) & set(vids)
+        vids = dev
     if a.limit:
         vids = vids[:a.limit]
     done = {json.loads(l)["vid"] for l in open(a.meta, encoding="utf-8")} if os.path.exists(a.meta) else set()

@@ -309,6 +309,7 @@ def main():
     ap.add_argument("--cam_lam", type=float, default=0.0, help="stage 15 M: synthetic camera-motion QA weight (own rng stream)")
     ap.add_argument("--cam_frac", type=float, default=0.4)
     ap.add_argument("--cam_meta", default="outputs/tsi/cam_motion.jsonl")
+    ap.add_argument("--aux_tok1", type=int, default=0, help="stage 30: TSI and M loss on the answer token only (default: answer, <|im_end|>, newline averaged)")
     ap.add_argument("--cam_inv_lam", type=float, default=0.0, help="stage 25 M-inv: time-even camera-family QA weight (own rng stream)")
     ap.add_argument("--cam_inv_frac", type=float, default=0.4)
     ap.add_argument("--pre_adapters", default="", help="stage 24: comma list of LoRA adapters merged in order before the new LoRA")
@@ -606,7 +607,8 @@ def main():
                 bt = m.build(enc, tq, order=order, answer=tans)
                 ids_t = bt["input_ids"]; plt = bt["prompt_len"]
                 ht = fwd([ids_t], [bt["feats"]], [list(bt["grid"])])
-                tl = F.cross_entropy((ht[0, plt - 1:len(ids_t) - 1] @ W.T).float(), torch.tensor(ids_t[plt:], device=dev))
+                et = plt + 1 if a.aux_tok1 else len(ids_t)     # stage 30: answer token only
+                tl = F.cross_entropy((ht[0, plt - 1:et - 1] @ W.T).float(), torch.tensor(ids_t[plt:et], device=dev))
                 loss = loss + a.tsi_lam * tl
                 rec.update(tsi=tl.item())
             if a.swap_lam > 0 and rng.random() < a.swap_frac:
@@ -692,7 +694,8 @@ def main():
                 bc = m.build(enc_c, cq, order=list(range(enc_c["grid"][0])), answer=cans)
                 ids_c = bc["input_ids"]; plc = bc["prompt_len"]
                 hc = fwd([ids_c], [bc["feats"]], [list(bc["grid"])])
-                cl = F.cross_entropy((hc[0, plc - 1:len(ids_c) - 1] @ W.T).float(), torch.tensor(ids_c[plc:], device=dev))
+                ec = plc + 1 if a.aux_tok1 else len(ids_c)
+                cl = F.cross_entropy((hc[0, plc - 1:ec - 1] @ W.T).float(), torch.tensor(ids_c[plc:ec], device=dev))
                 scaler.scale(a.cam_lam * cl / a.accum).backward()
                 rec.update(cam=cl.item())
             if a.cam_inv_lam > 0 and vid in cam and cinv_rng.random() < a.cam_inv_frac:
