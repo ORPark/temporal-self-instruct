@@ -3395,3 +3395,44 @@ bwx − cam, σ v2 (v3도 결론 같음).
 - 사전 등록의 "통과하면 tnc가 기본 설정이 된다"는 이 결정으로 적용하지 않는다. 3 seed 판정 결과는 규칙 그대로 기록한다.
 - 부록 문장(후보): "학습량을 늘리면 답을 맞게 바꾸는 비율은 오르지만(+3.1), 정확도는 오르지 않는다."
 - 0.8B TSI+M과 held-out 평가는 기본 설정 그대로 둔다.
+
+## 33단계 사전 등록: 넓은 벤치마크에서 손해가 없는가 (MVBench, 2026-12-10 18:00, 데이터 받기 전·결과 전)
+
+**사용자 결정 (12-10)**
+- TSI+M과 LM-only의 MVBench로 넓은 벤치마크 손해 여부를 확인한다.
+- 학습량을 늘린 설정(tnc)의 seed 3은 중단했다(부록용이라 2 seed로 충분).
+
+**질문**: TSI+M은 학습 형식과 다른 넓은 영상 이해 벤치마크에서 손해를 내는가. 리뷰어의 "벤치마크 형식에 맞춘 학습 아니냐"에 대한 최소한의 방어다.
+
+**데이터**
+- MVBench(OpenGVLab/MVBench) 20과제 중 19과제, 과제당 200문항.
+- fine_grained_pose는 NTU RGB+D 사용 허가가 따로 필요해 뺀다.
+- 영상을 구할 수 없는 문항은 빼고, 과제별 문항 수를 기록한다.
+
+**평가 프로토콜** (held-out TVBench와 같다)
+- 균등 8프레임(구간 중심)을 뽑는다. json에 start/end가 있으면 그 구간 안에서 뽑는다(MVBench 관례).
+- 질문 + `A. …` 선택지 줄 + `Answer with the option's letter from the given choices directly.`
+- 선택지는 json 순서 그대로, 정답 글자의 로그우도로 고른다.
+- 원래 영상만 쓰고, 시스템 프롬프트는 없다.
+
+**run**: base, LM-only(lmx_s1–3), TSI+M 기본 설정(cam_s1–3).
+
+**판정** (`judge_mvbench.py`, 새로 작성)
+- 지표: 과제별 정확도의 평균(MVBench 관례). 부트스트랩은 과제 안에서 문항을 다시 뽑는다(2,000회, seed 0). 같은 seed끼리 짝지어 3 seed를 합산한다.
+- **H33 (손해 없음)**: TSI+M − LM-only의 CI 하한 > −1.0.
+- **H33b (오른다, 보조)**: 같은 차이의 CI 하한 > 0이고 세 seed 모두 > 0.
+- 기술용
+  - 과제별 차이
+  - TVBench가 시간 과제로 다시 만든 8과제(action_antonym, action_count, action_localization, action_sequence, moving_direction, object_shuffle, scene_transition, unexpected_action) 대 나머지 11과제
+  - base 대비 값
+
+**읽는 법 (결과 전에 고정)**
+- H33 통과: 본문에 "넓은 영상 벤치마크(MVBench)에서 손해가 없다"고 쓴다.
+- H33b도 통과: "MVBench에서도 오른다"까지 쓴다.
+- H33 미달: 한계로 적는다("형식이 다른 넓은 벤치마크에서는 손해가 있다"). 방법은 바꾸지 않는다(방법 고정).
+
+**예측**
+- TSI+M − LM-only: 전체 −0.5~+1.5(H33 통과 약 80%, H33b 약 30%).
+- 시간 8과제 +0.5~+3, 나머지 11과제 −1~+1.
+
+**큐**: 프레임 추출(CPU)과 코드 점검 뒤, 특징 인코딩과 평가 7개를 지금 실행 중인 0.8B 작업 바로 다음에 넣는다.
