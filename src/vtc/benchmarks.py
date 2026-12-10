@@ -181,8 +181,33 @@ def _ordo_heldout(store):
     return load
 
 
+MV_TASKS = ["action_sequence", "action_prediction", "action_antonym", "fine_grained_action", "unexpected_action",
+            "object_existence", "object_interaction", "object_shuffle", "moving_direction", "action_localization",
+            "scene_transition", "action_count", "moving_count", "moving_attribute", "state_change", "character_order",
+            "egocentric_navigation", "episodic_reasoning", "counterfactual_inference"]   # fine_grained_pose: NTU licence
+MV_RAW = os.environ.get("MVBENCH_RAW", "C:/Users/OFFICE/data_ext/mvbench")
+
+
+def mvbench19():
+    """Stage 33: MVBench, 19 of 20 tasks (scripts/extract_mvbench.py). Same format as TVBench: options are the json
+    candidates in their given order. Items whose video could not be extracted are skipped (counts are logged)."""
+    items = []
+    fdir = os.path.join(ROOT, "data", "frames", "mvbench19")
+    for t in MV_TASKS:
+        rows = json.load(open(f"{MV_RAW}/json/{t}.json", encoding="utf-8"))
+        for i, r in enumerate(rows):
+            if not os.path.exists(os.path.join(fdir, f"{t}__{i}.pkl")):
+                continue
+            c = list(r["candidates"])
+            q = r["question"].strip() + "\n" + "\n".join(f"{LETTERS[k]}. {o}" for k, o in enumerate(c)) + \
+                "\nAnswer with the option's letter from the given choices directly."
+            items.append(dict(bench="mvbench19", sub=t, qid=f"mv{t}{i}", store="mvbench19", vid=f"{t}__{i}", question=q,
+                              options=[[LETTERS[k]] for k in range(len(c))], gold=c.index(r["answer"]), dim=t))
+    return items
+
+
 LOADERS = {"tempcompass": tempcompass, "vinoground": vinoground, "tomato": tomato, "nextqa_dev": nextqa_dev,
-           "motionbench": motionbench, "tvbench": tvbench, "ordoA_heldout": _ordo_heldout("ordoA"), "ordoR_heldout": _ordo_heldout("ordoR")}
+           "motionbench": motionbench, "tvbench": tvbench, "mvbench19": mvbench19, "ordoA_heldout": _ordo_heldout("ordoA"), "ordoR_heldout": _ordo_heldout("ordoR")}
 
 
 def metrics(recs, key="pred"):
@@ -196,7 +221,7 @@ def metrics(recs, key="pred"):
             continue
         out[f"{b}/{s}"] = 100 * sum(r[key] == r["gold"] for r in rs) / len(rs)
     for b in {r["bench"] for r in recs}:               # stage 17: overall accuracy of multi-task benchmarks
-        if b in ("motionbench", "tvbench") or b.endswith("_heldout"):
+        if b in ("motionbench", "tvbench", "mvbench19") or b.endswith("_heldout"):
             rs = [r for r in recs if r["bench"] == b]
             out[f"{b}/ALL"] = 100 * sum(r[key] == r["gold"] for r in rs) / len(rs)
     vino =[r for r in recs if r["bench"] == "vinoground"]
