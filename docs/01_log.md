@@ -3560,3 +3560,8 @@ seed별 값
 - VT-Contrast는 0.8B에서도 LM-only보다 조금 낮다(macro −0.71, dev −1.31).
 
 **남은 0.8B 기술용 작업** (큐 진행 중): knowing probe, TAI, 보류 벤치마크(MotionBench, TVBench). 15:26부터 돈다.
+
+**사용자 결정 (2026-12-11 15:50)**: TEMPLE 재현(24단계)을 뺀다.
+- 큐에서 t24_data, t24_dpo_s1–3, train/eval/dev_temple_s1–3을 지웠다. 백업은 `jobs/queue.bak_1211_drop_temple`이다.
+- TEMPLE은 관련 연구에서 원 논문 값으로만 인용한다. 같은 조건의 비교라고는 쓰지 않는다.
+- 24단계 때문에 새로 돌린 LM-only(lmx_s1–3)는 본문 표의 LM-only 기준선으로 그대로 쓴다.
