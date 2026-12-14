@@ -3624,3 +3624,40 @@ seed별 값
 - 보류 벤치마크 tsn − lm: MotionBench −1~+1 맞음(+0.65), TVBench 0~+3 맞음(+2.39)
 
 **큐**: 비어 있다(12-12 03:03 이후 GPU는 쉬고 있다). 2B VT-Contrast 3 seed(vtc_s1–3, --exclude_dev 1)는 사용자 결정을 기다린다.
+
+## 34단계 사전 등록: 2B VT-Contrast 3 seed, 같은 레시피 (2026-12-14 15:40, 결과 전)
+
+**사용자 결정 (12-14)**: "돌리자." 2B 본문 표의 VT-Contrast를 LM-only, TSI+M과 같은 조건으로 맞춘다.
+
+**이유**
+- 2B LM-only(lmx_s1–3)와 TSI+M 기본 설정(cam_s1–3)은 seed 1–3이고 `--exclude_dev 1`이다.
+- 2B VT-Contrast는 vtc_l1 하나뿐이다. seed 1234이고 NExT-QA 검증 영상을 빼지 않았다.
+
+**run** `vtc_s{k}`, k = 1, 2, 3
+- `train.py --out outputs/train/vtc_s{k} --seed k --steps 150 --accum 8 --lr 1e-4 --rank 16 --exclude_dev 1 --gc 1 --lam 1.0 --M 4`
+- 손실: L = L_LM + 1.0 · L_con
+  - r(U)는 21–24층 출력에서 마지막 slot 영상 토큰을 평균한 값이다.
+  - 앵커는 원래 영상, 양성은 마지막이 아닌 slot 하나를 뺀 영상, 음성은 정규화 Kendall 거리 기준 hard slot 순열 4개다.
+  - InfoNCE(코사인/τ = 0.1)를 쓴다.
+- 0.8B vtc_s1–3과 같은 인자다. vtc_l1과 다른 점은 seed, `--exclude_dev 1`, `--gc 1`(메모리용)뿐이다. args.json으로 확인했다.
+- 평가: `eval_bench --perturb orig,rev`(TempCompass, Vinoground, TOMATO)와 NExT-QA dev
+
+**판정** (`judge_seeds.py`, 같은 seed끼리 짝, σ v2 동결 규칙, v3는 민감도)
+- **H34 (주)**: TSI+M − VT-Contrast(`cam_sK:vtc_sK`). macro pooled CI 하한 > 0이고 seed 셋 모두 > 0. H23b와 같은 기준이다.
+- **H34b (보조)**: TSI − VT-Contrast(`tsn_sK:vtc_sK`), 같은 기준이다.
+- 기술용
+  - VT-Contrast − LM-only(`vtc_sK:lmx_sK`): macro, 맞게 바뀜, 짝수 유지, dev
+  - 지표별 값
+- 경계 규칙(2026-11-30)을 적용한다.
+
+**읽는 법 (결과 전에 고정)**
+- H34 통과: 본문 표에 "같은 조건(3 seed)에서 TSI+M이 VT-Contrast보다 macro +X"라고 쓴다.
+- H34 미달: 숫자를 그대로 적는다. 방법은 바꾸지 않는다(방법 고정).
+
+**예측** (이미 본 단일 seed vtc_l1 값에서 나왔다: vtc_l1 − lmx_s1 macro −3.59, 맞게 바뀜 −8.7, 짝수 유지 +5.8; cam_s1 − vtc_l1 macro +7.73)
+- VT-Contrast − LM-only: macro −2~−4.5, 맞게 바뀜 −6~−10, 짝수 유지 +3~+7, dev −1.5~0
+- H34: TSI+M − VT-Contrast macro +6~+9, 통과 확률 약 95%
+- H34b: TSI − VT-Contrast macro +5~+8, 통과 확률 약 90%
+- 0.8B(VT-Contrast − LM-only macro −0.71)보다 2B에서 VT-Contrast의 손해가 더 클 것이다.
+
+**큐**: 비어 있어서 바로 시작한다. seed마다 학습(약 1시간 45분), 평가(약 1시간 40분), dev(약 10분)를 돌리고 판정 6개를 붙인다. 모두 약 10.5시간 걸리고, 12-15 새벽 2시 전후에 끝난다.
