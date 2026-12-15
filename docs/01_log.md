@@ -3753,3 +3753,38 @@ VT-Contrast는 LM-only보다 낮고, base(44.27)보다도 낮다(−1.44).
 **정해 둔 읽기 적용**: 본문 표에 "같은 조건(3 seed)에서 TSI+M이 VT-Contrast보다 macro +6.6"이라고 쓴다. 방법은 그대로다.
 
 **큐**: 비어 있다.
+
+## 35단계 사전 등록: 메인 표 빈칸 채우기, 보류 벤치마크와 NExT-QA dev (2026-12-15 14:40, 결과 전, 기술용)
+
+**사용자 결정 (12-15)**: 논문 메인 표(`scripts/main_table.py`)의 빈칸을 먼저 채운다. 새 학습은 없고, 있는 adapter를 평가만 한다.
+
+**빈칸과 작업**
+
+| 크기 | 행 | 빈칸 | 작업 → 출력 |
+|---|---|---|---|
+| 2B | LM-only (lmx_s1–3) | TVBench, MotionBench | `eval_bench.py --benches motionbench,tvbench --perturb orig` → `lmx_s{k}_ho`. 지금까지 표의 값은 예전 run 2개(lm = seed 1234, lm_s2)였다 |
+| 2B | VT-Contrast (vtc_s1–3) | 보류 벤치마크 | 같은 명령 → `vtc_s{k}_ho` |
+| 0.8B | VT-Contrast (vtc_s1–3) | 보류 벤치마크 | `VTC_MODEL=Qwen/Qwen3.5-0.8B` → `08b/vtc_s{k}_ho` |
+| 2B, 0.8B | TAI (베이스, β 0.7) | 보류 벤치마크, NExT-QA dev | `knowing_tai.py tai`, 본 벤치마크와 같은 profile과 β → `base_tai_b0.7_ho`, `base_tai_b0.7_dev` (0.8B는 `08b/` 아래) |
+
+- 9B의 VT-Contrast와 TAI는 pod가 필요해서 이번에는 뺀다. 표에는 "–"로 두고, 9B는 규모 참고로 쓴다.
+- TAI 코드는 본 벤치마크 때와 같다. 원래 방향과 역재생의 plain forward로 τ를 구하고 두 방향에 주입한다(forward 4번). 예측은 원래 방향 TAI 점수(s_orig)다.
+- TAI 스크립트가 보류 벤치마크와 NExT-QA dev를 처음 돈다. 그래서 첫 작업은 GPU smoke(`--limit 2`, 세 벤치마크)다.
+
+**정합성 확인 (결과 전에 고정)**: TAI 출력의 plain 원래 방향 예측(s_plain_orig의 argmax)이 `base_ho`, `base_dev`(0.8B는 `08b/` 쪽) 예측과 99.5% 이상 같아야 한다. 아니면 TAI 행을 쓰지 않고 원인을 찾는다.
+
+**기술용 비교** (`judge_heldout.py`, 문항 bootstrap 95% CI, 통과 기준 없음)
+- 2B: TSI+M − LM-only, TSI − LM-only, TSI+M − VT-Contrast, VT-Contrast − LM-only, TSI+M − TAI, TAI − 베이스, LM-only − 베이스 → `outputs/judge/stage35_heldout_2b.json`
+- 0.8B: 같은 비교 → `outputs/judge/stage35_heldout_08b.json`
+- TAI의 NExT-QA dev는 표에 값만 적는다.
+- 마지막에 `main_table.py`를 다시 돌린다 → `outputs/judge/main_table.json`
+
+**예측**
+- 2B LM-only 3 seed: TVBench 43–46(예전 2 run 44.58), MotionBench 53.5–55.5. TSI+M − LM-only TVBench +2.5~+4.5, CI > 0.
+- VT-Contrast − LM-only TVBench: 2B −1~−3, 0.8B 0~−2. 본 벤치마크에서 사용을 줄였기 때문이다. MotionBench는 ±1.
+- TAI − 베이스: TVBench 0~+3(TAI 논문 7B +2.0), MotionBench −1~+1. 2B TSI+M − TAI TVBench +1~+3.
+- TAI NExT-QA dev − 베이스: −2~+1.
+
+**큐 순서와 시간** (측정값: 2B 보류 벤치마크 약 75분, 0.8B 약 42분, TAI는 일반 평가의 약 4배)
+- smoke(약 5분) → 2B lmx ×3(3.75시간) → 2B vtc ×3(3.75시간) → 2B TAI dev·보류 벤치마크(약 5.5시간) → 0.8B vtc ×3(2.1시간) → 0.8B TAI dev·보류 벤치마크(약 3시간) → 판정 2개와 메인 표
+- 모두 약 19시간이다. 2B는 12-16 새벽 4시 전후, 전체는 12-16 오전 10시 전후에 끝난다.
