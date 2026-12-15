@@ -269,3 +269,66 @@ scp -P <port> -i ~/.ssh/runpod_ed25519 root@<ip>:/workspace/vtc/pilot_results_Qw
 - 사전 등록 문장: **"2B TSI의 병목에 캡션 품질이 포함된다."** 다만 크기는 작다. 2B TSI − LM-only의 moved hit는 +8.7이었는데, 캡션을 9B 것으로 바꾸면 +1.8이 더해진다. macro는 움직이지 않는다.
 - 예측 대조: moved hit +0~+2(+1.77, 맞음), macro ±0.7(+0.14, 맞음). 통과 확률을 약 20%로 봤는데 통과했다.
 - 14단계 R(grounding 필터로 잡음 캡션 쌍 제거, 미달)과 함께 읽으면: 잡음 쌍을 걸러내는 것으로는 부족했고, 캡션 자체가 좋아지면 답이 재생 방향을 따라 움직이는 비율이 조금 오른다. 벤치마크 정확도로는 이어지지 않는다.
+
+---
+
+# 36단계: Qwen3.5-4B 한 번의 pod 세션 (2026-12-15 15:25 KST 준비, pod 미생성)
+
+**배경 (12-15)**
+- 사용자가 본문 표에 9B 대신 4B를 넣자고 제안했다. 이유는 9B에 VT-Contrast와 TAI 행이 없다는 것이다.
+- 제안한 구성: 본문 표는 0.8B·2B·4B로 한다. VT-Contrast 논문과 같은 모델 세트다. 9B는 크기 경향 분석과 한계 절로 옮기고, 지우지는 않는다.
+- 사용자 요청: "4B 예산 알려주고 준비도 해줘". 4B는 fp16 가중치만 8.7GB라 로컬 6GB GPU에서는 못 돌린다.
+
+**pod에서 돌릴 것** (`scripts/runpod/scale4b.sh`, 단계마다 `logs/.done_*`로 재개 가능)
+- 베이스 평가와 NExT-QA dev
+- LM-only, TSI, TSI+M, VT-Contrast × seed 1–3. 학습, 평가(원래·역재생), dev를 seed끼리 번갈아 돈다.
+  - 레시피는 로컬 0.8B·2B와 9B pod와 같다: 150 step × 8, lr 1e-4, LoRA r16, `--exclude_dev 1`, TSI는 역재생 없이(`--tsi_frac 0.5 --tsi_rev_prob 0`), TSI+M은 `--cam_lam 1.0`.
+  - TSI 캡션은 4B가 직접 만든다(`gen_half_captions.py`, 9B와 같은 방식).
+  - VT-Contrast는 0.8B·2B와 같다(λ 1, M 4, hard 음성, τ 0.1). 표현 층만 **29–32층**이다. 4B는 32층이라 마지막 4층이고, 0.8B·2B의 21–24층(24층 중 마지막 4층)과 같은 상대 위치다. gradient checkpointing을 켠다(결과는 같다).
+- TAI: 베이스 probe → profile(`knowing_analyze.py --layers 1`; L_src와 τ̂만 필요하다) → β 0.7로 본 벤치마크와 NExT-QA dev, 강도 곡선용 β 0.15와 0.3(28단계와 같다)
+- 보류 벤치마크: 베이스, 12개 run, TAI
+  - 프레임은 pod에서 내려받지 않는다. 9B 때 TVBench 다운로드가 멈췄기 때문이다.
+  - 로컬 8프레임 pickle을 묶어(`pack_ho_frames8.py` → `data/_upload/ho_frames8.tgz`, 1.5GB) 학습하는 동안 올린다.
+  - `scale4b.sh`는 `/workspace/ho_frames8.ok`를 기다린다. 60분이 지나도 없으면 실패로 끝난다.
+- 로컬 실행: `bash scripts/runpod/launch4b.sh <ip> <port>`
+  - 코드 묶음(git archive + `outputs/sigma/rules_v2.jsonl`, TAI probe가 읽는다)을 올린다.
+  - `scale4b.sh`를 `setsid nohup`으로 띄운다.
+  - 보류 벤치마크 프레임을 올리고, md5를 확인한 뒤 `.ok`를 만든다.
+- DRY 실행(로컬 사본)에서 명령 94개가 rc 0으로 끝까지 나왔다.
+
+**GPU 가격과 재고** (12-15 15:00 KST, `list-gpu-types`, POD, CUDA ≥ 12.8)
+
+| GPU | VRAM | cloud | $/h | 재고 |
+|---|---|---|---|---|
+| A40 | 48GB | secure | 0.59 | MEDIUM (CA-MTL-1, EU-SE-1) |
+| RTX A6000 | 48GB | secure | 0.69 | LOW (EU-SE-1) |
+| RTX 4090 | 24GB | secure | 0.89 | MEDIUM |
+| L40S | 48GB | secure | 1.09 | LOW |
+| RTX 3090 Ti | 24GB | community | 0.27 | LOW (CUDA 12.9) |
+| A40, RTX A6000, RTX 4090, RTX 3090, A5000, L4, L40S | | community | | NONE |
+
+잔액 $2.53, pod 없음(`get-balance`, `list-pods`).
+
+**시간 추정** (A40 기준. 9B 실측 × 약 0.55. 4B는 LLM 연산이 9B의 약 절반이다)
+
+| 단계 | 9B 실측 (A40) | 4B 추정 |
+|---|---|---|
+| 준비(설치, 데이터, 특징, 캡션, 카메라 클립) | 73분 | 약 1시간 |
+| 베이스 평가 + dev | 42분 | 약 25분 |
+| LM-only·TSI·TSI+M × 3 seed (학습 + 평가 + dev) | 8시간 22분 | 약 4.6시간 |
+| VT-Contrast × 3 seed | – | 약 2시간 |
+| TAI (probe, profile, β 0.7 본 벤치마크와 dev, β 0.15·0.3) | probe 5.5분 | 약 2.4시간 |
+| 보류 벤치마크 (특징 + 13개 run + TAI) | 특징 27분, run당 33분 | 약 5.5시간 |
+| **합계** | | **약 16시간** |
+
+**예산**
+- A40 secure $0.59/h: 16시간이면 약 $9.4다. 1.5배로 늘어도 약 $14다.
+- RTX 3090 Ti community $0.27/h: 24GB라 모든 학습에 gradient checkpointing을 켜고 평가 배치를 16으로 줄인다. 약 18–20시간, $5–5.5다. 다만 재고가 LOW이고 이 조합은 아직 써 본 적이 없다.
+- 디스크(volume) 요금은 따로 붙는다.
+- 충전 권장: $15. 잔액과 합쳐 약 $17.5가 되고, A40으로 약 29시간 돌릴 수 있다.
+
+**운영 규칙** (9B 때 얻은 교훈)
+- 첫 `train_lm_s1`과 `eval_lm_s1`이 끝나면 실측으로 비용을 다시 계산해 보고한다. 추정의 2배를 넘으면 멈추고 원인을 본다.
+- 완료 신호만 기다리지 않는다. 25분 동안 진척이 없으면 알리는 감시를 붙인다(9B 때 GPU가 약 5시간 놀았다).
+- pod 안 runpodctl은 권한이 없었다. 그래서 ALL_DONE 후 결과를 받고 Runpod 도구로 pod를 종료한다. 멈춘 pod도 디스크 요금이 나간다.
+- pod 생성은 사용자가 충전하고 승인한 뒤에 한다. 생성 직전에 재고와 가격을 다시 읽는다.

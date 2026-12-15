@@ -3788,3 +3788,46 @@ VT-Contrast는 LM-only보다 낮고, base(44.27)보다도 낮다(−1.44).
 **큐 순서와 시간** (측정값: 2B 보류 벤치마크 약 75분, 0.8B 약 42분, TAI는 일반 평가의 약 4배)
 - smoke(약 5분) → 2B lmx ×3(3.75시간) → 2B vtc ×3(3.75시간) → 2B TAI dev·보류 벤치마크(약 5.5시간) → 0.8B vtc ×3(2.1시간) → 0.8B TAI dev·보류 벤치마크(약 3시간) → 판정 2개와 메인 표
 - 모두 약 19시간이다. 2B는 12-16 새벽 4시 전후, 전체는 12-16 오전 10시 전후에 끝난다.
+
+## 36단계 사전 등록: Qwen3.5-4B 본문 행 (2026-12-15 15:30, 결과 전, pod 미생성)
+
+**배경**
+- 사용자 제안(12-15): 본문 표를 0.8B·2B·4B로 한다. VT-Contrast 논문과 같은 모델 세트다. 9B는 크기 경향 분석으로 옮긴다.
+- 사용자 요청: "4B 예산 알려주고 준비도 해줘". pod 계획, 예산, 실행 절차는 `docs/03_runpod_pilot.md` 36단계에 있다.
+
+**run** (`scripts/runpod/scale4b.sh`, Qwen3.5-4B bf16, 8프레임)
+- 베이스, LM-only(`lm_s{k}`), TSI(`tsn_s{k}`), TSI+M(`cam_s{k}`), VT-Contrast(`vtc_s{k}`), k = 1, 2, 3
+  - 학습 인자는 로컬 0.8B·2B, 9B pod와 같다.
+  - VT-Contrast만 표현 층이 29–32다. 32층 중 마지막 4층으로, 0.8B·2B의 21–24층과 같은 상대 위치다.
+- TAI: 4B 베이스의 자기 profile로 β 0.7을 쓴다. 강도 곡선용으로 β 0.15와 0.3도 돈다.
+- 평가: TempCompass, Vinoground, TOMATO(원래·역재생), NExT-QA dev, 보류 벤치마크(MotionBench dev, TVBench; TAI 포함)
+- 결과는 로컬 `outputs/eval/4b/`, `outputs/train/4b/`, `outputs/knowing/4b_base/`에 받는다.
+
+**판정** (`judge_seeds.py`, 같은 seed끼리 짝, σ v2 동결 규칙, v3는 민감도, 경계 규칙 적용)
+- **H36a**: TSI − LM-only(`4b/tsn_sK:4b/lm_sK`). 15단계 기준(use 또는 perf, guard)이며 H19a·H23a와 같다.
+- **H36b**: TSI+M − VT-Contrast(`4b/cam_sK:4b/vtc_sK`). macro pooled CI 하한 > 0이고 seed 셋 모두 > 0이다. H34와 같다.
+- **H36c**: TSI+M − LM-only(`4b/cam_sK:4b/lm_sK`). macro는 H36b와 같은 기준이다. 본문 표 문장의 근거다.
+- **H36d**: TSI+M − TSI(`4b/cam_sK:4b/tsn_sK`). use 기준이며 H19b·H23c와 같다.
+- 기술용
+  - VT-Contrast − LM-only
+  - TAI − 베이스, TSI+M − TAI(macro, 짝수 유지)
+  - 같은 짝수 변화율에서 TAI와 비교(28단계 방식, β 0.15/0.3/0.7)
+  - 보류 벤치마크(`judge_heldout.py`)
+  - 사건 K/U(`judge_use.py`, 32단계 방식)
+  - `main_table.py`의 4B 행
+
+**읽는 법 (결과 전에 고정)**
+- H36b와 H36c가 통과하면 본문 표는 0.8B·2B·4B로 하고, 9B는 분석 절로 간다(사용자 확정 대기).
+- 미달이면 숫자를 그대로 적는다. 방법은 바꾸지 않는다(방법 고정).
+
+**예측** (4B는 2B와 9B 사이일 것이다)
+- 4B 베이스 macro 47–50 (2B 44.27, 9B 52.47)
+- H36a: TSI − LM-only macro +1.5~+3, 맞게 바뀜 +3~+8. 통과 확률 약 75%
+- H36b: TSI+M − VT-Contrast macro +4~+7. 통과 확률 약 90%
+- H36c: TSI+M − LM-only macro +2.5~+4 (2B +4.73, 9B +2.15). 통과 확률 약 85%
+- H36d: 맞게 바뀜 +5~+8. 통과 확률 약 90%
+- VT-Contrast − LM-only macro −0.5~−2.5
+- TAI − 베이스 macro +2~+4, 짝수 유지(v2) −8~−14
+- 보류 벤치마크 TVBench, TSI+M − LM-only: 0~+3
+
+**비용**: A40 secure $0.59/h로 약 16시간, 약 $9.4(1.5배면 약 $14)이다. 잔액 $2.53이라 충전 후 생성한다.

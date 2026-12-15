@@ -3,7 +3,8 @@
 Columns: 7 headline metrics + their mean (macro), order use (time-odd moved hit, sigma v2), time-invariant stay
 (even stay, sigma v2 and v3), NExT-QA dev, held-out TVBench and MotionBench (<run>_ho dirs).
 Rows: base, LM-only, VT-Contrast, TAI (base, beta 0.7; inference only), TSI, TSI+M for 0.8B and 2B; 9B has no
-VT-Contrast / TAI runs. A missing dir prints '-'.
+VT-Contrast / TAI runs; 4B (stage 36, pod) has all six. Runs without an eval dir are skipped, missing _dev / _ho
+dirs print '-'.
 usage (repo root): .venv/Scripts/python scripts/main_table.py outputs/judge/main_table.json"""
 import json, os, sys
 import numpy as np
@@ -27,6 +28,8 @@ ROWS = {
              ("TAI (base, b0.7)", ["08b/base_tai_b0.7"]), ("TSI", seeds("08b/tsn_s%d")), ("TSI+M", seeds("08b/cam_s%d"))],
     "2B": [("Base", ["base"]), ("LM-only", seeds("lmx_s%d")), ("VT-Contrast", seeds("vtc_s%d")),
            ("TAI (base, b0.7)", ["base_tai_b0.7"]), ("TSI", seeds("tsn_s%d")), ("TSI+M", seeds("cam_s%d"))],
+    "4B": [("Base", ["4b/base"]), ("LM-only", seeds("4b/lm_s%d")), ("VT-Contrast", seeds("4b/vtc_s%d")),
+           ("TAI (base, b0.7)", ["4b/base_tai_b0.7"]), ("TSI", seeds("4b/tsn_s%d")), ("TSI+M", seeds("4b/cam_s%d"))],
     "9B": [("Base", ["9b/base"]), ("LM-only", seeds("9b/lm_s%d")), ("TSI", seeds("9b/tsn_s%d")),
            ("TSI+M", seeds("9b/cam_s%d"))],
 }
@@ -48,6 +51,9 @@ def main():
     out = {}
     for size, rows in ROWS.items():
         for name, runs in rows:
+            runs = [r for r in runs if os.path.isdir(os.path.join(EVAL, r))]     # 4B rows until stage 36 is pulled
+            if not runs:
+                continue
             per = {}
             for run in runs:
                 r = predict(load_run(os.path.join(EVAL, run)))
