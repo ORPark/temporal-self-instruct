@@ -16,10 +16,10 @@ SCP="scp -P $PORT -i $KEY -o StrictHostKeyChecking=accept-new"
 UP=data/_upload
 mkdir -p "$UP"
 git -c core.autocrlf=false archive -o "$UP/vtc_code.tar" HEAD
-tar --append -f "$UP/vtc_code.tar" outputs/sigma/rules_v2.jsonl
+tar --append --owner=0 --group=0 -f "$UP/vtc_code.tar" outputs/sigma/rules_v2.jsonl
 gzip -f "$UP/vtc_code.tar"
 $SCP "$UP/vtc_code.tar.gz" "root@$IP:/workspace/"
-$SSH "mkdir -p /workspace/vtc && tar xzf /workspace/vtc_code.tar.gz -C /workspace/vtc && touch /workspace/.started && \
+$SSH "mkdir -p /workspace/vtc && tar xzf /workspace/vtc_code.tar.gz --no-same-owner -C /workspace/vtc && touch /workspace/.started && \
       cd /workspace/vtc && WORKERS=${WORKERS:-8} AUTO_STOP=${AUTO_STOP:-0} setsid nohup bash scripts/runpod/scale4b.sh > /workspace/scale4b.out 2>&1 < /dev/null & disown; \
       sleep 5; tail -3 /workspace/vtc/logs/scale4b.log"
 echo "scale4b.sh started; uploading held-out frames ($(du -h "$UP/ho_frames8.tgz" | cut -f1))"
