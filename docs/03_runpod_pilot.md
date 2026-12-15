@@ -288,7 +288,7 @@ scp -P <port> -i ~/.ssh/runpod_ed25519 root@<ip>:/workspace/vtc/pilot_results_Qw
 - TAI: 베이스 probe → profile(`knowing_analyze.py --layers 1`; L_src와 τ̂만 필요하다) → β 0.7로 본 벤치마크와 NExT-QA dev, 강도 곡선용 β 0.15와 0.3(28단계와 같다)
 - 보류 벤치마크: 베이스, 12개 run, TAI
   - 프레임은 pod에서 내려받지 않는다. 9B 때 TVBench 다운로드가 멈췄기 때문이다.
-  - 로컬 8프레임 pickle을 묶어(`pack_ho_frames8.py` → `data/_upload/ho_frames8.tgz`, 1.5GB) 학습하는 동안 올린다.
+  - 로컬 8프레임 pickle을 묶어(`pack_ho_frames8.py` → `data/_upload/ho_frames8.tgz`, 2.1GB, md5 285e04fb…) 학습하는 동안 올린다. 9B 때 업로드 속도(약 0.46 MB/s)로 약 80분이다.
   - `scale4b.sh`는 `/workspace/ho_frames8.ok`를 기다린다. 60분이 지나도 없으면 실패로 끝난다.
 - 로컬 실행: `bash scripts/runpod/launch4b.sh <ip> <port>`
   - 코드 묶음(git archive + `outputs/sigma/rules_v2.jsonl`, TAI probe가 읽는다)을 올린다.
