@@ -332,3 +332,15 @@ scp -P <port> -i ~/.ssh/runpod_ed25519 root@<ip>:/workspace/vtc/pilot_results_Qw
 - 완료 신호만 기다리지 않는다. 25분 동안 진척이 없으면 알리는 감시를 붙인다(9B 때 GPU가 약 5시간 놀았다).
 - pod 안 runpodctl은 권한이 없었다. 그래서 ALL_DONE 후 결과를 받고 Runpod 도구로 pod를 종료한다. 멈춘 pod도 디스크 요금이 나간다.
 - pod 생성은 사용자가 충전하고 승인한 뒤에 한다. 생성 직전에 재고와 가격을 다시 읽는다.
+
+### 12-15 16:00 KST 36단계 pod 생성과 시작
+- 사용자가 $20를 충전했다. 생성 직전 잔액은 $22.53이었고, A40 secure는 $0.59/h, 재고 MEDIUM(CA-MTL-1 LOW, EU-SE-1 LOW)이었다(`get-balance`, `get-gpu-type`).
+- pod는 `intvcrcll9kbzu`(vtc-scale4b)다. 사양:
+  - CA-MTL-1, A40 48GB, vCPU 9, 시스템 RAM 50GB
+  - 템플릿 runpod-torch-v280(`runpod/pytorch:1.0.2-cu1281-torch280-ubuntu2404`), 호스트 CUDA 13.2
+  - container disk 30GB, `/workspace` 150GB(네트워크 파일시스템)
+  - 22/tcp만 연다. Jupyter는 끈다.
+  - `stopAt` 2026-12-16 12:58 UTC(생성 후 30시간, 비용 상한)
+- SSH: `ssh root@63.141.33.201 -p 22095 -i ~/.ssh/runpod_ed25519`. 포트는 stop/start 때마다 바뀐다.
+- 처음 띄울 때 실패했다. pod 네트워크 디스크가 Windows uid의 chown을 거부해 tar가 실패했다. `--no-same-owner`로 고치고, 압축 해제와 실행 시작을 다른 ssh 호출로 나눴다(c0814de). 07:00 UTC에 `scale4b.sh`가 시작됐다(`AUTO_STOP=0`, `WORKERS=8`).
+- 로컬 감시: 실패, 종료, `DONE eval_lm_s1`(비용 점검), ALL_DONE, 보류 벤치마크 업로드 대기, 25분 정지를 알린다.
